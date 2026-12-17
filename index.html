@@ -14,6 +14,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
   <!-- Firebase Compat SDKs (No npm/build step required) -->
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -1800,13 +1801,19 @@
       <div id="bill-qr-reader" class="w-full rounded-xl overflow-hidden bg-slate-900 min-h-[240px]"></div>
       <p id="bill-qr-scan-status" class="text-xs text-center font-semibold text-slate-500">Starting camera...</p>
 
-      <button
-        type="button"
-        onclick="closeBillQrScannerModal()"
-        class="w-full px-4 py-2.5 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition"
-      >
-        Cancel
-      </button>
+      <div class="flex items-center gap-2">
+        <label class="flex-1 text-center px-3 py-2.5 rounded-xl text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 cursor-pointer transition">
+          Upload QR Photo
+          <input type="file" accept="image/*" onchange="scanBillQrFromImageFile(event)" class="hidden" />
+        </label>
+        <button
+          type="button"
+          onclick="closeBillQrScannerModal()"
+          class="flex-1 px-4 py-2.5 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition"
+        >
+          Cancel
+        </button>
+      </div>
     </div>
   </div>
 
@@ -3196,99 +3203,107 @@
     // OFFLINE PER-BILL QR SHARE & IN-APP CAMERA SCANNER
     // =========================================================================
     let html5BillQrScanner = null;
+    let isProcessingScannedBillQr = false;
 
     function encodeBillPayloadForQr(bill) {
       const compact = {
         v: 1,
-        id: bill.id,
-        n: bill.billNumber,
-        cd: bill.createdDate || '',
-        cn: bill.customerName || '',
-        cp: bill.customerPhone || '',
-        en: bill.eventName || '',
+        b: bill.billNumber || '',
+        n: bill.customerName || '',
+        p: bill.customerPhone || '',
+        e: bill.eventName || '',
         ed: bill.eventDate || '',
-        rd: bill.returnDate || '',
-        ev: bill.eventVenue || '',
-        it: (bill.items || []).map((r) => [r.name || '', Number(r.qty) || 0, Number(r.days) || 0, Number(r.rate) || 0]),
-        st: Number(bill.subtotal) || 0,
+        rd: bill.returnDate || bill.eventDate || '',
+        vn: bill.eventVenue || '',
+        i: (bill.items || []).map((it) => [it.name || '', Number(it.qty) || 1, Number(it.days) || 1, Number(it.rate) || 0]),
         tc: Number(bill.transportCharge) || 0,
         da: Number(bill.discountAmount) || 0,
         sd: Number(bill.securityDeposit) || 0,
-        gt: Number(bill.grandTotal) || 0,
         ap: Number(bill.amountPaid) || 0,
-        bd: Number(bill.balanceDue) || 0,
         pm: bill.paymentMode || 'Cash',
         ir: bill.itemsReturned ? 1 : 0,
         nt: bill.notes || ''
       };
       const json = JSON.stringify(compact);
       const bytes = new TextEncoder().encode(json);
-      let binary = '';
-      for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-      return 'MLTDBILL1:' + btoa(binary);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return 'MLTD1:' + btoa(bin);
     }
 
-    function decodeBillPayloadFromQr(rawText) {
-      const text = String(rawText || '').trim();
-      if (!text.startsWith('MLTDBILL1:')) return null;
-      const b64 = text.slice('MLTDBILL1:'.length);
-      const binary = atob(b64);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-      const c = JSON.parse(new TextDecoder().decode(bytes));
-      if (!c || !c.cn) return null;
+    function decodeBillPayloadFromQr(text) {
+      if (!text || typeof text !== 'string') return null;
+      const trimmed = text.trim();
+      const markerIdx = trimmed.indexOf('MLTD1:');
+      if (markerIdx === -1) return null;
+      const b64 = trimmed.slice(markerIdx + 6).replace(/\s+/g, '');
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const data = JSON.parse(new TextDecoder().decode(bytes));
+      if (!data || !data.n) return null;
+
+      const items = Array.isArray(data.i)
+        ? data.i.map((arr) => ({
+            name: String(arr[0] || ''),
+            qty: Number(arr[1]) || 1,
+            days: Number(arr[2]) || 1,
+            rate: Number(arr[3]) || 0
+          }))
+        : [];
+      const subtotal = items.reduce((s, r) => s + r.qty * r.days * r.rate, 0);
+      const transportCharge = Number(data.tc) || 0;
+      const discountAmount = Number(data.da) || 0;
+      const securityDeposit = Number(data.sd) || 0;
+      const grandTotal = Math.max(0, subtotal + transportCharge - discountAmount + securityDeposit);
+      const amountPaid = Number(data.ap) || 0;
+      const balanceDue = Math.max(0, grandTotal - amountPaid);
 
       return {
-        id: c.id || generateId('bill'),
-        billNumber: c.n || getNextBillNumber(),
-        createdDate: c.cd || getTodayISO(),
-        customerName: c.cn,
-        customerPhone: c.cp || '',
-        eventName: c.en || '',
-        eventDate: c.ed || getTodayISO(),
-        returnDate: c.rd || c.ed || getTodayISO(),
-        eventVenue: c.ev || '',
-        items: Array.isArray(c.it)
-          ? c.it.map((arr) => ({ name: arr[0] || '', qty: Number(arr[1]) || 1, days: Number(arr[2]) || 1, rate: Number(arr[3]) || 0 }))
-          : [],
-        subtotal: Number(c.st) || 0,
-        transportCharge: Number(c.tc) || 0,
-        discountAmount: Number(c.da) || 0,
-        securityDeposit: Number(c.sd) || 0,
-        grandTotal: Number(c.gt) || 0,
-        amountPaid: Number(c.ap) || 0,
-        balanceDue: Number(c.bd) || 0,
-        paymentMode: c.pm || 'Cash',
-        itemsReturned: Boolean(c.ir),
-        notes: c.nt || '',
-        payments: Number(c.ap) > 0 ? [{ id: generateId('pay'), date: c.cd || getTodayISO(), amount: Number(c.ap), mode: c.pm || 'Cash' }] : []
+        id: generateId('bill'),
+        billNumber: data.b || getNextBillNumber(),
+        createdDate: getTodayISO(),
+        customerName: data.n,
+        customerPhone: data.p || '',
+        eventName: data.e || '',
+        eventDate: data.ed || getTodayISO(),
+        returnDate: data.rd || data.ed || getTodayISO(),
+        eventVenue: data.vn || '',
+        items,
+        subtotal,
+        transportCharge,
+        discountAmount,
+        securityDeposit,
+        grandTotal,
+        amountPaid,
+        balanceDue,
+        paymentMode: data.pm || 'Cash',
+        itemsReturned: Boolean(data.ir),
+        notes: data.nt || '',
+        payments: amountPaid > 0 ? [{ id: generateId('pay'), date: getTodayISO(), amount: amountPaid, mode: data.pm || 'Cash' }] : []
       };
     }
 
     function openShareBillQrModal(billId) {
       const bill = bills.find((b) => b.id === billId);
       if (!bill) return;
-
-      document.getElementById('share-bill-qr-subtitle').textContent = `${bill.billNumber} • ${bill.customerName}`;
       const payload = encodeBillPayloadForQr(bill);
-      const warningEl = document.getElementById('share-bill-qr-warning');
-      if (warningEl) warningEl.classList.toggle('hidden', payload.length < 1800);
-
+      const subtitle = document.getElementById('share-bill-qr-subtitle');
+      const warn = document.getElementById('share-bill-qr-warning');
       const canvas = document.getElementById('share-bill-qr-canvas');
+      if (subtitle) subtitle.textContent = `${bill.billNumber} • ${bill.customerName}`;
+      if (warn) warn.classList.toggle('hidden', payload.length < 1800);
       if (canvas && window.QRious) {
-        try {
-          new QRious({
-            element: canvas,
-            value: payload,
-            size: 280,
-            level: 'L'
-          });
-        } catch (err) {
-          showToast('Bill is too large for a single QR code.', 'error');
-          return;
-        }
+        new QRious({
+          element: canvas,
+          value: payload,
+          size: 320,
+          padding: 16,
+          background: '#ffffff',
+          foreground: '#0f172a',
+          level: payload.length > 900 ? 'L' : 'M'
+        });
       }
-
       openModal('modal-share-bill-qr');
     }
 
@@ -3300,40 +3315,133 @@
     async function openBillQrScannerModal() {
       openModal('modal-scan-bill-qr');
       const statusEl = document.getElementById('bill-qr-scan-status');
+      const readerEl = document.getElementById('bill-qr-reader');
+      isProcessingScannedBillQr = false;
+
       if (!window.Html5Qrcode) {
-        if (statusEl) statusEl.textContent = 'Scanner library not loaded. Check connection once to cache it.';
+        if (statusEl) statusEl.textContent = 'Scanner library not loaded. Connect to internet once to load it.';
         return;
       }
 
+      if (readerEl) readerEl.innerHTML = '';
       if (statusEl) statusEl.textContent = 'Starting camera...';
+
       try {
-        if (!html5BillQrScanner) {
-          html5BillQrScanner = new Html5Qrcode('bill-qr-reader');
+        html5BillQrScanner = new Html5Qrcode('bill-qr-reader');
+        const config = { fps: 10, qrbox: { width: 220, height: 220 }, aspectRatio: 1.0 };
+
+        try {
+          await html5BillQrScanner.start(
+            { facingMode: 'environment' },
+            config,
+            (decodedText) => {
+              if (!isProcessingScannedBillQr) handleScannedBillQr(decodedText);
+            },
+            () => {}
+          );
+        } catch (envErr) {
+          const cameras = await Html5Qrcode.getCameras();
+          if (!cameras || cameras.length === 0) throw envErr;
+          const backCam = cameras.find((c) => /back|rear|environment/i.test(c.label)) || cameras[cameras.length - 1];
+          await html5BillQrScanner.start(
+            backCam.id,
+            config,
+            (decodedText) => {
+              if (!isProcessingScannedBillQr) handleScannedBillQr(decodedText);
+            },
+            () => {}
+          );
         }
-        await html5BillQrScanner.start(
-          { facingMode: 'environment' },
-          { fps: 10, qrbox: { width: 220, height: 220 } },
-          (decodedText) => {
-            handleScannedBillQr(decodedText);
-          },
-          () => {}
-        );
+
         if (statusEl) statusEl.textContent = 'Point camera at the Bill QR code';
       } catch (err) {
-        if (statusEl) statusEl.textContent = 'Camera access denied or unavailable.';
+        if (statusEl) {
+          statusEl.textContent = 'Camera unavailable or permission denied. Tap "Upload QR Photo" below.';
+        }
+      }
+    }
+
+    async function scanBillQrFromImageFile(event) {
+      const file = event.target?.files?.[0];
+      event.target.value = '';
+      if (!file) return;
+      const statusEl = document.getElementById('bill-qr-scan-status');
+      if (statusEl) statusEl.textContent = 'Reading QR from photo...';
+
+      // Stop live camera cleanly first
+      if (html5BillQrScanner) {
+        try {
+          if (html5BillQrScanner.isScanning) {
+            await html5BillQrScanner.stop();
+          }
+          await html5BillQrScanner.clear();
+        } catch (e) {}
+        html5BillQrScanner = null;
+      }
+
+      try {
+        const imgUrl = URL.createObjectURL(file);
+        const img = await new Promise((resolve, reject) => {
+          const i = new Image();
+          i.onload = () => resolve(i);
+          i.onerror = () => reject(new Error('Image load failed'));
+          i.src = imgUrl;
+        });
+
+        // Scale large phone screenshots down so jsQR decodes in <100ms
+        const maxDim = 1000;
+        let w = img.naturalWidth || img.width;
+        let h = img.naturalHeight || img.height;
+        if (Math.max(w, h) > maxDim) {
+          const scale = maxDim / Math.max(w, h);
+          w = Math.round(w * scale);
+          h = Math.round(h * scale);
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        URL.revokeObjectURL(imgUrl);
+
+        if (window.jsQR) {
+          const imageData = ctx.getImageData(0, 0, w, h);
+          const code = jsQR(imageData.data, w, h, { inversionAttempts: 'dontInvert' });
+          if (code && code.data) {
+            await handleScannedBillQr(code.data);
+            return;
+          }
+        }
+
+        const msg = 'No readable Bill QR found in that image. Try a closer, sharper screenshot.';
+        if (statusEl) statusEl.textContent = msg;
+        showToast(msg, 'error');
+      } catch (err) {
+        const msg = 'Could not read that image. Please try another screenshot.';
+        if (statusEl) statusEl.textContent = msg;
+        showToast(msg, 'error');
       }
     }
 
     async function closeBillQrScannerModal() {
       if (html5BillQrScanner) {
         try {
-          await html5BillQrScanner.stop();
+          if (html5BillQrScanner.isScanning) {
+            await html5BillQrScanner.stop();
+          }
+          await html5BillQrScanner.clear();
         } catch (e) {}
+        html5BillQrScanner = null;
       }
+      isProcessingScannedBillQr = false;
       closeModal('modal-scan-bill-qr');
     }
 
     async function handleScannedBillQr(decodedText) {
+      isProcessingScannedBillQr = true;
       let importedBill = null;
       try {
         importedBill = decodeBillPayloadFromQr(decodedText);
@@ -3341,24 +3449,19 @@
         importedBill = null;
       }
       if (!importedBill) {
+        isProcessingScannedBillQr = false;
         showToast('Not a valid Mahalaxmi Bill QR code.', 'warning');
         return;
       }
 
-      await closeBillQrScannerModal();
-
-      const existingIdx = bills.findIndex(
-        (b) => b.id === importedBill.id || (importedBill.billNumber && b.billNumber === importedBill.billNumber)
-      );
+      const existingIdx = bills.findIndex((b) => b.billNumber && b.billNumber === importedBill.billNumber);
       if (existingIdx !== -1) {
-        bills[existingIdx] = importedBill;
+        bills[existingIdx] = { ...bills[existingIdx], ...importedBill, id: bills[existingIdx].id };
       } else {
         bills.unshift(importedBill);
       }
 
-      const custExists = customers.some(
-        (c) => c.name.trim().toLowerCase() === importedBill.customerName.trim().toLowerCase()
-      );
+      const custExists = customers.some((c) => c.name.trim().toLowerCase() === importedBill.customerName.trim().toLowerCase());
       if (!custExists) {
         customers.unshift({
           id: generateId('cust'),
@@ -3369,1037 +3472,58 @@
       }
 
       saveAllDataToStorage();
+      await closeBillQrScannerModal();
       renderBillsSection();
-      showToast(`Imported ${importedBill.billNumber} for ${importedBill.customerName}!`);
+      showToast(`Imported Bill ${importedBill.billNumber} (${importedBill.customerName})!`);
     }
 
     function refreshInstantUpiQrCanvas() {
       const bill = bills.find((b) => b.id === activeQrModalBillId);
-      if (!bill) return;
       const upiId = (businessProfile.upiId || '').trim();
-      const amt = Math.max(0, Number(document.getElementById('inst-qr-amount-input').value) || 0);
+      const amount = Math.max(0, Number(document.getElementById('inst-qr-amount-input')?.value) || 0);
+      const badge = document.getElementById('inst-qr-amount-badge');
+      const upiDisp = document.getElementById('inst-qr-upi-display');
       const canvas = document.getElementById('inst-qr-canvas');
-      if (!upiId || !canvas) return;
-
-      document.getElementById('inst-qr-amount-badge').textContent = formatCurrency(amt);
-      document.getElementById('inst-qr-upi-display').textContent = `UPI: ${upiId}`;
-
-      const payeeName = encodeURIComponent(businessProfile.name || 'Mahalaxmi Tent');
-      const note = encodeURIComponent(`Bill ${bill.billNumber}`);
-      const upiUri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${payeeName}&am=${amt.toFixed(2)}&cu=INR&tn=${note}`;
-      if (window.QRious) {
-        new QRious({ element: canvas, value: upiUri, size: 240, level: 'M' });
-      }
+      if (badge) badge.textContent = formatCurrency(amount);
+      if (upiDisp) upiDisp.textContent = upiId;
+      if (!upiId || !canvas || !window.QRious) return;
+      const pn = encodeURIComponent(businessProfile.name || 'Mahalaxmi Tent & Decor');
+      const tn = encodeURIComponent(bill ? `Bill ${bill.billNumber}` : 'Rental Payment');
+      const upiUri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${pn}&am=${amount.toFixed(2)}&cu=INR&tn=${tn}`;
+      new QRious({
+        element: canvas,
+        value: upiUri,
+        size: 192,
+        level: 'M'
+      });
     }
 
     function recordInstantQrPayment() {
       const bill = bills.find((b) => b.id === activeQrModalBillId);
       if (!bill) return;
-      const amt = Math.max(0, Number(document.getElementById('inst-qr-amount-input').value) || 0);
-      if (amt <= 0) {
-        showToast('Enter a valid payment amount.', 'error');
-        return;
+      const amount = Math.max(0, Number(document.getElementById('inst-qr-amount-input')?.value) || 0);
+      if (amount > 0) {
+        if (!Array.isArray(bill.payments)) bill.payments = [];
+        bill.payments.push({ id: generateId('pay'), date: getTodayISO(), amount, mode: 'UPI / PhonePe / GPay' });
+        bill.amountPaid = (Number(bill.amountPaid) || 0) + amount;
+        bill.balanceDue = Math.max(0, (Number(bill.grandTotal) || 0) - bill.amountPaid);
+        bill.paymentMode = 'UPI / PhonePe / GPay';
+        saveAllDataToStorage();
+        renderBillsSection();
+        showToast(`Recorded ${formatCurrency(amount)} UPI payment!`);
       }
-
-      if (!Array.isArray(bill.payments)) bill.payments = [];
-      bill.payments.push({
-        id: generateId('pay'),
-        date: getTodayISO(),
-        amount: amt,
-        mode: 'UPI / PhonePe / GPay'
-      });
-
-      bill.amountPaid = (Number(bill.amountPaid) || 0) + amt;
-      bill.balanceDue = Math.max(0, (Number(bill.grandTotal) || 0) - bill.amountPaid);
-      bill.paymentMode = 'UPI / PhonePe / GPay';
-
-      saveAllDataToStorage();
       closeModal('modal-instant-upi-qr');
-      renderBillsSection();
-      if (activePreviewBillId === bill.id && !document.getElementById('modal-invoice-preview').classList.contains('hidden')) {
-        openInvoicePreview(bill.id);
-      }
-      showToast(`Recorded ${formatCurrency(amt)} UPI payment!`);
     }
 
     // =========================================================================
-    // A4 INVOICE PREVIEW, WHATSAPP SHARE & PDF DOWNLOAD
+    // INIT
     // =========================================================================
-    function openInvoicePreview(billId) {
-      const bill = bills.find((b) => b.id === billId);
-      if (!bill) return;
-      activePreviewBillId = bill.id;
-
-      document.getElementById('preview-modal-billno').textContent = bill.billNumber;
-      document.getElementById('inv-biz-name').textContent = businessProfile.name;
-      document.getElementById('inv-biz-tagline').textContent = businessProfile.tagline || '';
-      document.getElementById('inv-biz-address').textContent = businessProfile.address;
-      document.getElementById('inv-biz-phone').textContent = businessProfile.phone ? `Phone: ${businessProfile.phone}` : '';
-      document.getElementById('inv-sign-biz-name').textContent = businessProfile.name;
-
-      document.getElementById('inv-doc-no').textContent = bill.billNumber;
-      document.getElementById('inv-doc-date').textContent = formatDisplayDate(bill.createdDate || bill.eventDate);
-      const due = Number(bill.balanceDue) || 0;
-      document.getElementById('inv-doc-status').textContent = due <= 0 ? 'PAID IN FULL' : 'BALANCE PENDING';
-
-      document.getElementById('inv-cust-name').textContent = bill.customerName;
-      document.getElementById('inv-cust-phone').textContent = bill.customerPhone ? `Phone: ${bill.customerPhone}` : '';
-      document.getElementById('inv-cust-venue').textContent = bill.eventVenue ? `Venue: ${bill.eventVenue}` : '';
-      document.getElementById('inv-event-name').textContent = bill.eventName || 'Rental Event';
-      document.getElementById('inv-event-date').textContent = formatDisplayDate(bill.eventDate);
-      document.getElementById('inv-return-date').textContent = bill.returnDate ? formatDisplayDate(bill.returnDate) : '—';
-
-      const invTbody = document.getElementById('inv-items-tbody');
-      invTbody.innerHTML = (bill.items || [])
-        .map((itm, idx) => {
-          const lineTotal = (Number(itm.qty) || 0) * (Number(itm.days) || 0) * (Number(itm.rate) || 0);
-          return `
-            <tr>
-              <td class="py-2 px-2 sm:px-3 text-slate-500">${idx + 1}</td>
-              <td class="py-2 px-2 sm:px-3 font-semibold text-slate-900">${escapeHTML(itm.name)}</td>
-              <td class="py-2 px-2 sm:px-3 text-center">${itm.qty}</td>
-              <td class="py-2 px-2 sm:px-3 text-center">${itm.days}</td>
-              <td class="py-2 px-2 sm:px-3 text-right">${formatCurrency(itm.rate)}</td>
-              <td class="py-2 px-2 sm:px-3 text-right font-bold text-slate-900">${formatCurrency(lineTotal)}</td>
-            </tr>
-          `;
-        })
-        .join('');
-
-      document.getElementById('inv-notes').textContent = bill.notes || '';
-      document.getElementById('inv-subtotal').textContent = formatCurrency(bill.subtotal);
-
-      const transport = Number(bill.transportCharge) || 0;
-      const discount = Number(bill.discountAmount) || 0;
-      const deposit = Number(bill.securityDeposit) || 0;
-
-      document.getElementById('inv-row-transport').classList.toggle('hidden', transport <= 0);
-      document.getElementById('inv-transport').textContent = formatCurrency(transport);
-
-      document.getElementById('inv-row-discount').classList.toggle('hidden', discount <= 0);
-      document.getElementById('inv-discount').textContent = `-${formatCurrency(discount)}`;
-
-      document.getElementById('inv-row-deposit').classList.toggle('hidden', deposit <= 0);
-      document.getElementById('inv-deposit').textContent = formatCurrency(deposit);
-
-      document.getElementById('inv-grand-total').textContent = formatCurrency(bill.grandTotal);
-      document.getElementById('inv-pay-mode').textContent = bill.paymentMode || 'Cash';
-      document.getElementById('inv-amount-paid').textContent = formatCurrency(bill.amountPaid);
-      document.getElementById('inv-balance-due').textContent = formatCurrency(due);
-
-      // Render UPI QR Code if UPI ID or Uploaded QR exists
-      const qrBox = document.getElementById('inv-upi-qr-box');
-      const qrCanvas = document.getElementById('inv-upi-qr-canvas');
-      const uploadedQrImg = document.getElementById('inv-uploaded-qr-img');
-      const upiId = (businessProfile.upiId || '').trim();
-
-      if (upiId) {
-        qrBox.classList.remove('hidden');
-        qrCanvas.classList.remove('hidden');
-        uploadedQrImg.classList.add('hidden');
-        const payAmt = due > 0 ? due : Number(bill.grandTotal) || 0;
-        const payeeName = encodeURIComponent(businessProfile.name || 'Mahalaxmi Tent');
-        const note = encodeURIComponent(`Bill ${bill.billNumber}`);
-        const upiUri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${payeeName}&am=${payAmt.toFixed(2)}&cu=INR&tn=${note}`;
-        document.getElementById('inv-upi-id-text').textContent = `UPI: ${upiId}`;
-        document.getElementById('inv-upi-amount-text').textContent = `Amount: ${formatCurrency(payAmt)}`;
-        if (window.QRious) {
-          new QRious({ element: qrCanvas, value: upiUri, size: 240, level: 'M' });
-        }
-      } else if (businessProfile.uploadedQrDataUrl) {
-        qrBox.classList.remove('hidden');
-        qrCanvas.classList.add('hidden');
-        uploadedQrImg.classList.remove('hidden');
-        uploadedQrImg.src = businessProfile.uploadedQrDataUrl;
-        document.getElementById('inv-upi-id-text').textContent = 'Scan QR with GPay / PhonePe / Paytm';
-        document.getElementById('inv-upi-amount-text').textContent = `Balance Due: ${formatCurrency(due)}`;
-      } else {
-        qrBox.classList.add('hidden');
-      }
-
-      openModal('modal-invoice-preview');
-    }
-
-    function buildCrispInvoicePdfWorker(bill) {
-      const sourceEl = document.getElementById('print-invoice-area');
-      const wrapper = document.createElement('div');
-      wrapper.style.position = 'fixed';
-      wrapper.style.left = '-10000px';
-      wrapper.style.top = '0';
-      wrapper.style.width = '794px';
-      wrapper.style.background = '#ffffff';
-      wrapper.style.color = '#0f172a';
-      wrapper.style.zIndex = '-1';
-      wrapper.style.webkitFontSmoothing = 'antialiased';
-
-      const clone = sourceEl.cloneNode(true);
-      clone.removeAttribute('id');
-      clone.style.width = '794px';
-      clone.style.maxWidth = '794px';
-      clone.style.padding = '36px';
-      clone.style.background = '#ffffff';
-      clone.style.color = '#0f172a';
-      clone.style.overflow = 'visible';
-      clone.style.fontFamily = "'Inter', sans-serif";
-
-      // Copy QR canvas pixels into cloned canvas at full crisp resolution
-      const origCanvas = sourceEl.querySelector('#inv-upi-qr-canvas');
-      const clonedCanvas = clone.querySelector('#inv-upi-qr-canvas');
-      if (origCanvas && clonedCanvas && !origCanvas.classList.contains('hidden')) {
-        clonedCanvas.width = origCanvas.width;
-        clonedCanvas.height = origCanvas.height;
-        const ctx = clonedCanvas.getContext('2d');
-        if (ctx) {
-          ctx.imageSmoothingEnabled = false;
-          ctx.drawImage(origCanvas, 0, 0);
-        }
-      }
-
-      wrapper.appendChild(clone);
-      document.body.appendChild(wrapper);
-
-      const safeCust = (bill.customerName || 'Customer').replace(/[^a-zA-Z0-9_-]+/g, '_');
-      const fileName = `${bill.billNumber}_${safeCust}.pdf`;
-      const opt = {
-        margin: [6, 6, 6, 6],
-        filename: fileName,
-        image: { type: 'png', quality: 1.0 },
-        html2canvas: {
-          scale: 4,
-          useCORS: true,
-          letterRendering: true,
-          backgroundColor: '#ffffff',
-          windowWidth: 794,
-          logging: false
-        },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait', compress: false }
-      };
-
-      const worker = html2pdf().set(opt).from(clone);
-      return {
-        fileName,
-        worker,
-        cleanup: () => {
-          if (wrapper.parentNode) wrapper.parentNode.removeChild(wrapper);
-        }
-      };
-    }
-
-    async function downloadActiveInvoicePDF() {
-      const bill = bills.find((b) => b.id === activePreviewBillId);
-      const element = document.getElementById('print-invoice-area');
-      if (!bill || !element || !window.html2pdf) {
-        window.print();
-        return;
-      }
-
-      showToast('Generating HD PDF...');
-      const { worker, cleanup } = buildCrispInvoicePdfWorker(bill);
-      try {
-        await worker.save();
-        showToast('Crisp HD PDF invoice downloaded!');
-      } catch (err) {
-        window.print();
-      } finally {
-        cleanup();
-      }
-    }
-
-    async function shareActiveInvoiceWhatsApp() {
-      const bill = bills.find((b) => b.id === activePreviewBillId);
-      const element = document.getElementById('print-invoice-area');
-      if (!bill || !element) return;
-
-      const phoneDigits = (bill.customerPhone || '').replace(/\D/g, '');
-      const waPhone = phoneDigits.length === 10 ? `91${phoneDigits}` : phoneDigits;
-      const captionText = `Invoice ${bill.billNumber} from ${businessProfile.name} — Total: ${formatCurrency(bill.grandTotal)}, Balance Due: ${formatCurrency(bill.balanceDue)}`;
-
-      if (window.html2pdf) {
-        showToast('Generating HD PDF for WhatsApp...');
-        const { fileName, worker, cleanup } = buildCrispInvoicePdfWorker(bill);
-        try {
-          const pdfBlob = await worker.outputPdf('blob');
-          const pdfFile = new File([pdfBlob], fileName, { type: 'application/pdf' });
-
-          if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
-            await navigator.share({
-              files: [pdfFile],
-              title: `${bill.billNumber} - ${businessProfile.name}`,
-              text: captionText
-            });
-            showToast('PDF shared on WhatsApp!');
-            return;
-          }
-
-          // Fallback for desktop browsers that do not support native file sharing
-          const blobUrl = URL.createObjectURL(pdfBlob);
-          const a = document.createElement('a');
-          a.href = blobUrl;
-          a.download = fileName;
-          a.click();
-          setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
-          showToast('HD PDF downloaded! Attach it in the opened WhatsApp chat.');
-        } catch (err) {
-          if (err && err.name === 'AbortError') return;
-        } finally {
-          cleanup();
-        }
-      }
-
-      const url = waPhone
-        ? `https://wa.me/${waPhone}?text=${encodeURIComponent(captionText)}`
-        : `https://wa.me/?text=${encodeURIComponent(captionText)}`;
-      window.open(url, '_blank');
-    }
-
-    // =========================================================================
-    // ITEMS CATALOG MANAGEMENT
-    // =========================================================================
-    function renderItemsSection() {
-      const grid = document.getElementById('items-grid-container');
-      const catSelect = document.getElementById('items-category-filter');
-      if (!grid || !catSelect) return;
-
-      const currentCat = catSelect.value || 'ALL';
-      const categories = [...new Set(catalogItems.map((i) => i.category || 'General'))];
-      catSelect.innerHTML =
-        `<option value="ALL">All Categories (${catalogItems.length})</option>` +
-        categories.map((c) => `<option value="${escapeHTML(c)}" ${c === currentCat ? 'selected' : ''}>${escapeHTML(c)}</option>`).join('');
-
-      const query = (document.getElementById('items-search-input')?.value || '').trim().toLowerCase();
-      const filtered = catalogItems.filter((itm) => {
-        const matchesCat = currentCat === 'ALL' || (itm.category || 'General') === currentCat;
-        const matchesQuery = !query || itm.name.toLowerCase().includes(query);
-        return matchesCat && matchesQuery;
-      });
-
-      if (filtered.length === 0) {
-        grid.innerHTML = `<div class="col-span-full bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">No items match your search.</div>`;
-        return;
-      }
-
-      grid.innerHTML = filtered
-        .map(
-          (itm) => `
-          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex items-center justify-between gap-3">
-            <div class="min-w-0">
-              <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${escapeHTML(itm.category || 'General')}</span>
-              <h3 class="text-sm font-extrabold text-slate-900 mt-1.5 truncate">${escapeHTML(itm.name)}</h3>
-              <p class="text-xs font-bold text-indigo-600 mt-0.5">${formatCurrency(itm.rate)} <span class="text-slate-400 font-normal">/ ${escapeHTML(itm.unit || 'Piece')} / day</span></p>
-            </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <button type="button" onclick="openCatalogModal('${escapeHTML(itm.id)}')" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700">Edit</button>
-              <button type="button" onclick="openDeleteItemModal('${escapeHTML(itm.id)}')" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-600">Delete</button>
-            </div>
-          </div>
-        `
-        )
-        .join('');
-    }
-
-    function openCatalogModal(itemId = null) {
-      pendingAddItemBillRowIdx = null;
-      if (itemId) {
-        const itm = catalogItems.find((i) => i.id === itemId);
-        if (!itm) return;
-        document.getElementById('cat-modal-title').textContent = 'Edit Catalog Item';
-        document.getElementById('cat-form-id').value = itm.id;
-        document.getElementById('cat-form-name').value = itm.name;
-        document.getElementById('cat-form-rate').value = itm.rate;
-        document.getElementById('cat-form-unit').value = itm.unit || 'Piece';
-        document.getElementById('cat-form-category').value = itm.category || 'General';
-      } else {
-        document.getElementById('cat-modal-title').textContent = 'Add Catalog Item';
-        document.getElementById('cat-form-id').value = '';
-        document.getElementById('cat-form-name').value = '';
-        document.getElementById('cat-form-rate').value = '';
-        document.getElementById('cat-form-unit').value = 'Piece';
-      }
-      openModal('modal-catalog-item');
-    }
-
-    function submitCatalogItemForm(event) {
-      event.preventDefault();
-      const id = document.getElementById('cat-form-id').value;
-      const name = document.getElementById('cat-form-name').value.trim();
-      const rate = Number(document.getElementById('cat-form-rate').value) || 0;
-      const unit = document.getElementById('cat-form-unit').value.trim() || 'Piece';
-      const category = document.getElementById('cat-form-category').value || 'General';
-
-      if (id) {
-        const idx = catalogItems.findIndex((i) => i.id === id);
-        if (idx !== -1) catalogItems[idx] = { ...catalogItems[idx], name, rate, unit, category };
-      } else {
-        catalogItems.unshift({ id: generateId('itm'), name, rate, unit, category });
-      }
-
-      saveAllDataToStorage();
-      closeModal('modal-catalog-item');
-
-      // If this item was added from a bill row, populate that row with the saved name & rate
-      if (pendingAddItemBillRowIdx !== null && currentBillRows[pendingAddItemBillRowIdx]) {
-        const rowIdx = pendingAddItemBillRowIdx;
-        pendingAddItemBillRowIdx = null;
-        currentBillRows[rowIdx].name = name;
-        currentBillRows[rowIdx].rate = rate;
-        if (rowIdx === currentBillRows.length - 1) {
-          currentBillRows.push({ name: '', qty: 1, days: getCalculatedDaysFromDates(), rate: 0 });
-        }
-        renderBillRows();
-        saveBillDraft();
-        showToast(`"${name}" (₹${rate}/day) added to bill & catalog!`);
-        return;
-      }
-
-      renderItemsSection();
-      showToast('Catalog item saved!');
-    }
-
-    function openDeleteItemModal(itemId) {
-      const itm = catalogItems.find((i) => i.id === itemId);
-      if (!itm) return;
-      pendingDeleteItemId = itemId;
-      pendingDeleteItemExpectedName = (itm.name || '').trim();
-      document.getElementById('delete-item-confirm-text').textContent = `Delete "${itm.name}" from your catalog?`;
-      const expectedEl = document.getElementById('delete-item-expected-name');
-      const inputEl = document.getElementById('delete-item-confirm-input');
-      const btnEl = document.getElementById('delete-item-confirm-btn');
-      if (expectedEl) expectedEl.textContent = pendingDeleteItemExpectedName;
-      if (inputEl) inputEl.value = '';
-      if (btnEl) btnEl.disabled = true;
-      openModal('modal-confirm-delete-item');
-      if (inputEl) setTimeout(() => inputEl.focus(), 100);
-    }
-
-    function validateDeleteItemInput() {
-      const inputEl = document.getElementById('delete-item-confirm-input');
-      const btnEl = document.getElementById('delete-item-confirm-btn');
-      if (!inputEl || !btnEl) return;
-      const matches = inputEl.value.trim().toLowerCase() === pendingDeleteItemExpectedName.toLowerCase();
-      btnEl.disabled = !matches;
-    }
-
-    function confirmDeleteCatalogItem() {
-      if (!pendingDeleteItemId) return;
-      const inputEl = document.getElementById('delete-item-confirm-input');
-      if (inputEl && inputEl.value.trim().toLowerCase() !== pendingDeleteItemExpectedName.toLowerCase()) {
-        showToast('Item name does not match.', 'error');
-        return;
-      }
-      catalogItems = catalogItems.filter((i) => i.id !== pendingDeleteItemId);
-      pendingDeleteItemId = null;
-      pendingDeleteItemExpectedName = '';
-      saveAllDataToStorage();
-      closeModal('modal-confirm-delete-item');
-      renderItemsSection();
-      showToast('Item deleted.');
-    }
-
-    // =========================================================================
-    // CUSTOMERS DIRECTORY & KHATA LEDGER (WITH ALL PAYMENTS: DATE, AMOUNT, MODE)
-    // =========================================================================
-    function getCustomerBills(cust) {
-      return bills.filter((b) => {
-        const sameName = b.customerName && cust.name && b.customerName.trim().toLowerCase() === cust.name.trim().toLowerCase();
-        const samePhone =
-          b.customerPhone &&
-          cust.phone &&
-          b.customerPhone.replace(/\s+/g, '') !== '' &&
-          b.customerPhone.replace(/\s+/g, '') === cust.phone.replace(/\s+/g, '');
-        return sameName || samePhone;
-      });
-    }
-
-    function renderCustomersSection() {
-      const grid = document.getElementById('customers-grid-container');
-      if (!grid) return;
-
-      const query = (document.getElementById('customers-search-input')?.value || '').trim().toLowerCase();
-      const filtered = customers.filter(
-        (c) =>
-          !query ||
-          (c.name && c.name.toLowerCase().includes(query)) ||
-          (c.phone && c.phone.includes(query)) ||
-          (c.address && c.address.toLowerCase().includes(query))
-      );
-
-      if (filtered.length === 0) {
-        grid.innerHTML = `<div class="col-span-full bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">No customers found. Customers are added automatically when you create bills or tap "+ Add Customer".</div>`;
-        return;
-      }
-
-      grid.innerHTML = filtered
-        .map((c) => {
-          const cBills = getCustomerBills(c);
-          const totalBilled = cBills.reduce((s, b) => s + (Number(b.grandTotal) || 0), 0);
-          const totalPaid = cBills.reduce((s, b) => s + (Number(b.amountPaid) || 0), 0);
-          const totalDue = cBills.reduce((s, b) => s + (Number(b.balanceDue) || 0), 0);
-
-          return `
-            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
-              <div class="flex items-start justify-between gap-2">
-                <div class="min-w-0">
-                  <h3 class="text-base font-extrabold text-slate-900 truncate">${escapeHTML(c.name)}</h3>
-                  <p class="text-xs text-slate-500 mt-0.5">${escapeHTML(c.phone || 'No phone')} ${c.address ? `• ${escapeHTML(c.address)}` : ''}</p>
-                </div>
-                <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 shrink-0">${cBills.length} Bill(s)</span>
-              </div>
-
-              <div class="grid grid-cols-3 gap-2 text-center text-xs bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                <div>
-                  <p class="text-[10px] text-slate-400 font-bold">Billed</p>
-                  <p class="font-extrabold text-slate-900">${formatCurrency(totalBilled)}</p>
-                </div>
-                <div>
-                  <p class="text-[10px] text-emerald-600 font-bold">Paid</p>
-                  <p class="font-extrabold text-emerald-700">${formatCurrency(totalPaid)}</p>
-                </div>
-                <div>
-                  <p class="text-[10px] text-rose-600 font-bold">Due</p>
-                  <p class="font-extrabold text-rose-700">${formatCurrency(totalDue)}</p>
-                </div>
-              </div>
-
-              <div class="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onclick="openCustomerLedgerModal('${escapeHTML(c.id)}')"
-                  class="flex-1 py-2 px-3 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white transition"
-                >
-                  Khata Statement
-                </button>
-                <button type="button" onclick="openCustomerModal('${escapeHTML(c.id)}')" class="px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700">Edit</button>
-                <button type="button" onclick="openDeleteCustomerModal('${escapeHTML(c.id)}')" class="px-3 py-2 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-600">Delete</button>
-              </div>
-            </div>
-          `;
-        })
-        .join('');
-    }
-
-    function openCustomerModal(custId = null) {
-      if (custId) {
-        const cust = customers.find((c) => c.id === custId);
-        if (!cust) return;
-        document.getElementById('cust-modal-title').textContent = 'Edit Customer';
-        document.getElementById('cust-form-id').value = cust.id;
-        document.getElementById('cust-form-name').value = cust.name;
-        document.getElementById('cust-form-phone').value = cust.phone || '';
-        document.getElementById('cust-form-address').value = cust.address || '';
-      } else {
-        document.getElementById('cust-modal-title').textContent = 'Add Customer';
-        document.getElementById('cust-form-id').value = '';
-        document.getElementById('cust-form-name').value = '';
-        document.getElementById('cust-form-phone').value = '';
-        document.getElementById('cust-form-address').value = '';
-      }
-      openModal('modal-customer');
-    }
-
-    function submitCustomerForm(event) {
-      event.preventDefault();
-      const id = document.getElementById('cust-form-id').value;
-      const name = document.getElementById('cust-form-name').value.trim();
-      const phone = document.getElementById('cust-form-phone').value.trim();
-      const address = document.getElementById('cust-form-address').value.trim();
-
-      if (id) {
-        const idx = customers.findIndex((c) => c.id === id);
-        if (idx !== -1) customers[idx] = { ...customers[idx], name, phone, address };
-      } else {
-        customers.unshift({ id: generateId('cust'), name, phone, address });
-      }
-
-      saveAllDataToStorage();
-      closeModal('modal-customer');
-      renderCustomersSection();
-      showToast('Customer saved!');
-    }
-
-    function openDeleteCustomerModal(custId) {
-      const cust = customers.find((c) => c.id === custId);
-      if (!cust) return;
-      pendingDeleteCustomerTarget = custId;
-      document.getElementById('delete-customer-modal-title').textContent = 'Delete Customer?';
-      document.getElementById('delete-customer-confirm-text').textContent = `Delete "${cust.name}" from your customer directory?`;
-      openModal('modal-confirm-delete-customer');
-    }
-
-    function openConfirmDeleteAllCustomersModal() {
-      if (customers.length === 0) {
-        showToast('No customers to delete.', 'warning');
-        return;
-      }
-      pendingDeleteCustomerTarget = 'ALL';
-      document.getElementById('delete-customer-modal-title').textContent = 'Delete ALL Customers?';
-      document.getElementById('delete-customer-confirm-text').textContent = `Are you sure you want to delete all ${customers.length} customer records?`;
-      openModal('modal-confirm-delete-customer');
-    }
-
-    function confirmDeleteCustomer() {
-      if (pendingDeleteCustomerTarget === 'ALL') {
-        customers = [];
-        showToast('All customers deleted.');
-      } else if (pendingDeleteCustomerTarget) {
-        customers = customers.filter((c) => c.id !== pendingDeleteCustomerTarget);
-        showToast('Customer deleted.');
-      }
-      pendingDeleteCustomerTarget = null;
-      saveAllDataToStorage();
-      closeModal('modal-confirm-delete-customer');
-      renderCustomersSection();
-    }
-
-    function openCustomerLedgerModal(custId) {
-      const cust = customers.find((c) => c.id === custId);
-      if (!cust) return;
-      activeLedgerCustomerId = cust.id;
-
-      document.getElementById('ledger-cust-name').textContent = `${cust.name} — Khata Statement`;
-      document.getElementById('ledger-cust-meta').textContent = `${cust.phone || 'No phone'} ${cust.address ? `• ${cust.address}` : ''}`;
-
-      const cBills = getCustomerBills(cust);
-      const totalBilled = cBills.reduce((s, b) => s + (Number(b.grandTotal) || 0), 0);
-      const totalPaid = cBills.reduce((s, b) => s + (Number(b.amountPaid) || 0), 0);
-      const totalDue = cBills.reduce((s, b) => s + (Number(b.balanceDue) || 0), 0);
-
-      document.getElementById('ledger-total-billed').textContent = formatCurrency(totalBilled);
-      document.getElementById('ledger-total-paid').textContent = formatCurrency(totalPaid);
-      document.getElementById('ledger-total-due').textContent = formatCurrency(totalDue);
-
-      // Gather all payment entries across this customer's bills
-      const allPayments = [];
-      cBills.forEach((b) => {
-        if (Array.isArray(b.payments) && b.payments.length > 0) {
-          b.payments.forEach((p) => {
-            allPayments.push({
-              date: p.date || b.eventDate || b.createdDate,
-              billNumber: b.billNumber,
-              mode: p.mode || b.paymentMode || 'Cash',
-              amount: Number(p.amount) || 0
-            });
-          });
-        } else if (Number(b.amountPaid) > 0) {
-          allPayments.push({
-            date: b.eventDate || b.createdDate,
-            billNumber: b.billNumber,
-            mode: b.paymentMode || 'Cash',
-            amount: Number(b.amountPaid) || 0
-          });
-        }
-      });
-
-      const listEl = document.getElementById('ledger-bills-list');
-      listEl.innerHTML = `
-        <div class="space-y-2">
-          <h4 class="text-xs font-extrabold uppercase tracking-wider text-emerald-700">All Payments Received (Date, Amount &amp; Mode)</h4>
-          ${
-            allPayments.length === 0
-              ? '<p class="text-xs text-slate-500 p-3 rounded-xl bg-slate-50 border border-slate-200">No payments recorded yet for this customer.</p>'
-              : `<div class="overflow-x-auto rounded-xl border border-slate-200">
-                  <table class="w-full text-left border-collapse text-xs">
-                    <thead class="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
-                      <tr>
-                        <th class="py-2 px-3">Date</th>
-                        <th class="py-2 px-3">Bill No.</th>
-                        <th class="py-2 px-3">Mode of Payment</th>
-                        <th class="py-2 px-3 text-right">Amount</th>
-                      </tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-100">
-                      ${allPayments
-                        .map(
-                          (p) => `
-                          <tr>
-                            <td class="py-2 px-3 font-semibold text-slate-800">${formatDisplayDate(p.date)}</td>
-                            <td class="py-2 px-3 text-indigo-600 font-bold">${escapeHTML(p.billNumber)}</td>
-                            <td class="py-2 px-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">${escapeHTML(p.mode)}</span></td>
-                            <td class="py-2 px-3 text-right font-extrabold text-emerald-700">${formatCurrency(p.amount)}</td>
-                          </tr>
-                        `
-                        )
-                        .join('')}
-                    </tbody>
-                  </table>
-                </div>`
-          }
-        </div>
-
-        <div class="space-y-2 pt-2">
-          <h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Invoices Summary</h4>
-          ${
-            cBills.length === 0
-              ? '<p class="text-xs text-slate-500">No invoices found for this customer.</p>'
-              : cBills
-                  .map(
-                    (b) => `
-                    <div class="p-3 rounded-xl border border-slate-200 bg-slate-50/60 flex items-center justify-between gap-2 text-xs">
-                      <div>
-                        <p class="font-extrabold text-slate-900">${escapeHTML(b.billNumber)} • ${escapeHTML(b.eventName || 'Event')}</p>
-                        <p class="text-[11px] text-slate-500">Event: ${formatDisplayDate(b.eventDate)}</p>
-                      </div>
-                      <div class="text-right">
-                        <p class="font-bold text-slate-900">Total: ${formatCurrency(b.grandTotal)}</p>
-                        <p class="font-bold ${Number(b.balanceDue) > 0 ? 'text-rose-600' : 'text-emerald-600'}">
-                          Due: ${formatCurrency(b.balanceDue)}
-                        </p>
-                      </div>
-                    </div>
-                  `
-                  )
-                  .join('')
-          }
-        </div>
-      `;
-
-      openModal('modal-customer-ledger');
-    }
-
-    function shareCustomerLedgerWhatsApp() {
-      const cust = customers.find((c) => c.id === activeLedgerCustomerId);
-      if (!cust) return;
-      const cBills = getCustomerBills(cust);
-      const totalBilled = cBills.reduce((s, b) => s + (Number(b.grandTotal) || 0), 0);
-      const totalPaid = cBills.reduce((s, b) => s + (Number(b.amountPaid) || 0), 0);
-      const totalDue = cBills.reduce((s, b) => s + (Number(b.balanceDue) || 0), 0);
-
-      const msg =
-        `*${businessProfile.name} — Khata Statement*\n` +
-        `Customer: *${cust.name}*\n` +
-        `Total Billed: *${formatCurrency(totalBilled)}*\n` +
-        `Total Paid: *${formatCurrency(totalPaid)}*\n` +
-        `Net Balance Due: *${formatCurrency(totalDue)}*`;
-
-      const phoneDigits = (cust.phone || '').replace(/\D/g, '');
-      const waPhone = phoneDigits.length === 10 ? `91${phoneDigits}` : phoneDigits;
-      window.open(waPhone ? `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
-    }
-
-    // =========================================================================
-    // PROFITS & EXPENSE ANALYTICS
-    // =========================================================================
-    function renderProfitsSection() {
-      const yearSelect = document.getElementById('profit-filter-year');
-      const monthSelect = document.getElementById('profit-filter-month');
-      if (!yearSelect || !monthSelect) return;
-
-      const selectedYear = yearSelect.value || 'ALL';
-      const selectedMonth = monthSelect.value || 'ALL';
-
-      const years = new Set([String(new Date().getFullYear())]);
-      bills.forEach((b) => {
-        if (b.eventDate) years.add(b.eventDate.slice(0, 4));
-      });
-      expenses.forEach((e) => {
-        if (e.date) years.add(e.date.slice(0, 4));
-      });
-
-      yearSelect.innerHTML =
-        `<option value="ALL">All Years</option>` +
-        [...years]
-          .sort()
-          .reverse()
-          .map((y) => `<option value="${y}" ${y === selectedYear ? 'selected' : ''}>${y}</option>`)
-          .join('');
-
-      const matchesDateFilter = (isoDate) => {
-        if (!isoDate) return selectedYear === 'ALL' && selectedMonth === 'ALL';
-        const d = new Date(isoDate);
-        if (selectedYear !== 'ALL' && String(d.getFullYear()) !== selectedYear) return false;
-        if (selectedMonth !== 'ALL' && String(d.getMonth()) !== selectedMonth) return false;
-        return true;
-      };
-
-      const filteredBills = bills.filter((b) => matchesDateFilter(b.eventDate || b.createdDate));
-      const filteredExpenses = expenses.filter((e) => matchesDateFilter(e.date));
-
-      const grossRevenue = filteredBills.reduce((s, b) => s + (Number(b.grandTotal) || 0), 0);
-      const collected = filteredBills.reduce((s, b) => s + (Number(b.amountPaid) || 0), 0);
-      const pending = filteredBills.reduce((s, b) => s + (Number(b.balanceDue) || 0), 0);
-      const totalExp = filteredExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
-      const netProfit = grossRevenue - totalExp;
-      const cashNet = collected - totalExp;
-
-      document.getElementById('profit-kpi-revenue').textContent = formatCurrency(grossRevenue);
-      document.getElementById('profit-kpi-bills-count').textContent = `${filteredBills.length} invoice(s)`;
-      document.getElementById('profit-kpi-collected').textContent = formatCurrency(collected);
-      document.getElementById('profit-kpi-pending').textContent = `${formatCurrency(pending)} pending`;
-      document.getElementById('profit-kpi-expenses').textContent = formatCurrency(totalExp);
-      document.getElementById('profit-kpi-expenses-count').textContent = `${filteredExpenses.length} expense(s)`;
-      document.getElementById('profit-kpi-net').textContent = formatCurrency(netProfit);
-      document.getElementById('profit-kpi-cash-net').textContent = `Cash Net: ${formatCurrency(cashNet)}`;
-
-      // Monthly Breakdown
-      const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-      const chartContainer = document.getElementById('profit-monthly-chart');
-      const maxVal = Math.max(1, grossRevenue, totalExp);
-      chartContainer.innerHTML = monthNames
-        .map((mName, mIdx) => {
-          const mRev = filteredBills
-            .filter((b) => new Date(b.eventDate || b.createdDate || getTodayISO()).getMonth() === mIdx)
-            .reduce((s, b) => s + (Number(b.grandTotal) || 0), 0);
-          const mExp = filteredExpenses
-            .filter((e) => new Date(e.date || getTodayISO()).getMonth() === mIdx)
-            .reduce((s, e) => s + (Number(e.amount) || 0), 0);
-          if (mRev === 0 && mExp === 0) return '';
-          const revPct = Math.min(100, Math.round((mRev / maxVal) * 100));
-          const expPct = Math.min(100, Math.round((mExp / maxVal) * 100));
-          return `
-            <div class="space-y-1 text-xs">
-              <div class="flex justify-between font-bold">
-                <span>${mName}</span>
-                <span class="text-indigo-600">Rev: ${formatCurrency(mRev)} <span class="text-rose-500 ml-2">Exp: ${formatCurrency(mExp)}</span></span>
-              </div>
-              <div class="h-2 bg-slate-100 rounded-full overflow-hidden flex">
-                <div style="width:${revPct}%" class="bg-indigo-600 h-full"></div>
-                <div style="width:${expPct}%" class="bg-rose-500 h-full"></div>
-              </div>
-            </div>
-          `;
-        })
-        .join('') || '<p class="text-xs text-slate-400">No revenue or expenses logged in this period.</p>';
-
-      const expList = document.getElementById('expenses-list-container');
-      expList.innerHTML =
-        filteredExpenses.length === 0
-          ? '<p class="text-xs text-slate-400">No operating expenses logged yet.</p>'
-          : filteredExpenses
-              .map(
-                (e) => `
-                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-xs">
-                  <div>
-                    <p class="font-extrabold text-slate-900">${escapeHTML(e.title)}</p>
-                    <p class="text-[11px] text-slate-500">${escapeHTML(e.category)} • ${formatDisplayDate(e.date)}</p>
-                  </div>
-                  <div class="flex items-center gap-2">
-                    <span class="font-extrabold text-rose-600">-${formatCurrency(e.amount)}</span>
-                    <button type="button" onclick="deleteExpense('${escapeHTML(e.id)}')" class="text-slate-400 hover:text-rose-600 font-bold">&times;</button>
-                  </div>
-                </div>
-              `
-              )
-              .join('');
-    }
-
-    function openExpenseModal() {
-      document.getElementById('exp-form-title').value = '';
-      document.getElementById('exp-form-amount').value = '';
-      document.getElementById('exp-form-date').value = getTodayISO();
-      openModal('modal-expense');
-    }
-
-    function submitExpenseForm(event) {
-      event.preventDefault();
-      expenses.unshift({
-        id: generateId('exp'),
-        title: document.getElementById('exp-form-title').value.trim(),
-        amount: Number(document.getElementById('exp-form-amount').value) || 0,
-        date: document.getElementById('exp-form-date').value || getTodayISO(),
-        category: document.getElementById('exp-form-category').value || 'Other'
-      });
-      saveAllDataToStorage();
-      closeModal('modal-expense');
-      renderProfitsSection();
-      showToast('Expense logged!');
-    }
-
-    function deleteExpense(expId) {
-      expenses = expenses.filter((e) => e.id !== expId);
-      saveAllDataToStorage();
-      renderProfitsSection();
-      showToast('Expense removed.');
-    }
-
-    // =========================================================================
-    // EVENT BOOKING CALENDAR
-    // =========================================================================
-    function changeCalendarMonth(delta) {
-      currentCalendarDate = new Date(currentCalendarDate.getFullYear(), currentCalendarDate.getMonth() + delta, 1);
-      renderCalendarSection();
-    }
-
-    function renderCalendarSection() {
-      const grid = document.getElementById('calendar-grid');
-      const monthLabel = document.getElementById('calendar-month-label');
-      if (!grid || !monthLabel) return;
-
-      const year = currentCalendarDate.getFullYear();
-      const month = currentCalendarDate.getMonth();
-      monthLabel.textContent = currentCalendarDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-
-      const firstDayIndex = new Date(year, month, 1).getDay();
-      const daysInMonth = new Date(year, month + 1, 0).getDate();
-
-      // Gather events from both calendarBookings and bills
-      const eventsByDate = {};
-      calendarBookings.forEach((bk) => {
-        if (!eventsByDate[bk.date]) eventsByDate[bk.date] = [];
-        eventsByDate[bk.date].push({ type: 'booking', ...bk });
-      });
-      bills.forEach((b) => {
-        if (b.eventDate) {
-          if (!eventsByDate[b.eventDate]) eventsByDate[b.eventDate] = [];
-          eventsByDate[b.eventDate].push({
-            type: 'bill',
-            id: b.id,
-            event: `${b.billNumber}: ${b.eventName || 'Rental'}`,
-            customer: b.customerName,
-            phone: b.customerPhone,
-            venue: b.eventVenue
-          });
-        }
-      });
-
-      let cellsHtml = '';
-      for (let i = 0; i < firstDayIndex; i++) {
-        cellsHtml += `<div class="h-12 sm:h-16 rounded-xl bg-slate-50/40"></div>`;
-      }
-
-      for (let day = 1; day <= daysInMonth; day++) {
-        const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-        const dayEvents = eventsByDate[iso] || [];
-        const isSelected = iso === selectedCalendarDate;
-        const isToday = iso === getTodayISO();
-
-        cellsHtml += `
-          <button
-            type="button"
-            onclick="selectCalendarDay('${iso}')"
-            class="h-12 sm:h-16 p-1.5 rounded-xl border text-left flex flex-col justify-between transition ${
-              isSelected
-                ? 'border-indigo-600 bg-indigo-50/80 ring-2 ring-indigo-500/30'
-                : isToday
-                ? 'border-emerald-400 bg-emerald-50/40'
-                : 'border-slate-200 hover:bg-slate-50'
-            }"
-          >
-            <span class="text-xs font-extrabold ${isSelected ? 'text-indigo-700' : 'text-slate-800'}">${day}</span>
-            ${
-              dayEvents.length > 0
-                ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-indigo-600 text-white truncate">${dayEvents.length} Event</span>`
-                : ''
-            }
-          </button>
-        `;
-      }
-
-      grid.innerHTML = cellsHtml;
-      renderSelectedCalendarDayEvents(eventsByDate[selectedCalendarDate] || []);
-    }
-
-    function selectCalendarDay(isoDate) {
-      selectedCalendarDate = isoDate;
-      renderCalendarSection();
-    }
-
-    function renderSelectedCalendarDayEvents(dayEvents) {
-      document.getElementById('calendar-selected-date-label').textContent = formatDisplayDate(selectedCalendarDate);
-      const listEl = document.getElementById('calendar-day-events');
-      if (!listEl) return;
-
-      if (dayEvents.length === 0) {
-        listEl.innerHTML = `<p class="text-xs text-slate-400 py-4 text-center">No events booked on this date.</p>`;
-        return;
-      }
-
-      listEl.innerHTML = dayEvents
-        .map(
-          (ev) => `
-          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-xs">
-            <div class="flex items-start justify-between gap-2">
-              <p class="font-extrabold text-slate-900">${escapeHTML(ev.event)}</p>
-              ${
-                ev.type === 'booking'
-                  ? `<button type="button" onclick="openDeleteBookingModal('${escapeHTML(ev.id)}')" class="text-rose-600 font-bold text-xs">Delete</button>`
-                  : `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700">Bill</span>`
-              }
-            </div>
-            <p class="text-slate-600 font-semibold">${escapeHTML(ev.customer)} ${ev.phone ? `• ${escapeHTML(ev.phone)}` : ''}</p>
-            ${ev.venue ? `<p class="text-[11px] text-slate-500">Venue: ${escapeHTML(ev.venue)}</p>` : ''}
-          </div>
-        `
-        )
-        .join('');
-    }
-
-    function openBookDateModal(defaultDate = null) {
-      document.getElementById('book-form-event').value = '';
-      document.getElementById('book-form-date').value = defaultDate || selectedCalendarDate || getTodayISO();
-      document.getElementById('book-form-customer').value = '';
-      document.getElementById('book-form-phone').value = '';
-      document.getElementById('book-form-venue').value = '';
-      openModal('modal-book-date');
-    }
-
-    function submitBookDateForm(event) {
-      event.preventDefault();
-      const dateVal = document.getElementById('book-form-date').value || getTodayISO();
-      calendarBookings.unshift({
-        id: generateId('book'),
-        event: document.getElementById('book-form-event').value.trim(),
-        date: dateVal,
-        customer: document.getElementById('book-form-customer').value.trim(),
-        phone: document.getElementById('book-form-phone').value.trim(),
-        venue: document.getElementById('book-form-venue').value.trim()
-      });
-      selectedCalendarDate = dateVal;
-      saveAllDataToStorage();
-      closeModal('modal-book-date');
-      renderCalendarSection();
-      showToast('Event date reserved!');
-    }
-
-    function openDeleteBookingModal(bookingId) {
-      const bk = calendarBookings.find((b) => b.id === bookingId);
-      if (!bk) return;
-      pendingDeleteBookingId = bookingId;
-      document.getElementById('delete-booking-confirm-text').textContent = `Remove booking "${bk.event}" for ${bk.customer}?`;
-      openModal('modal-confirm-delete-booking');
-    }
-
-    function confirmDeleteBooking() {
-      if (!pendingDeleteBookingId) return;
-      calendarBookings = calendarBookings.filter((b) => b.id !== pendingDeleteBookingId);
-      pendingDeleteBookingId = null;
-      saveAllDataToStorage();
-      closeModal('modal-confirm-delete-booking');
-      renderCalendarSection();
-      showToast('Booking removed.');
-    }
-
-    // =========================================================================
-    // APP INITIALIZATION
-    // =========================================================================
-    window.addEventListener('DOMContentLoaded', () => {
-      if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
-      }
+    document.addEventListener('DOMContentLoaded', () => {
       loadAllDataFromStorage();
       applyBusinessProfileToUI();
       updateNavigationBadges();
-
-      // Auto-save bill draft whenever user types or switches away / minimizes the app
-      const billPageEl = document.getElementById('new-bill-page');
-      if (billPageEl) {
-        billPageEl.addEventListener('input', saveBillDraft);
-        billPageEl.addEventListener('change', saveBillDraft);
-      }
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'hidden') {
-          saveBillDraft();
-        }
-      });
-      window.addEventListener('pagehide', saveBillDraft);
-
-      // Restore the last open screen instead of always resetting to Bills
       const lastSection = localStorage.getItem(STORAGE_KEYS.LAST_SECTION) || 'bills';
-      if (lastSection === 'new-bill' && restoreBillDraft()) {
-        switchSection('new-bill');
-      } else {
-        switchSection(lastSection === 'new-bill' ? 'bills' : lastSection);
-      }
-
-      // Auto-connect Firebase real-time sync if already configured
+      switchSection(lastSection === 'new-bill' ? 'bills' : lastSection);
       if (localSyncConfig.firebaseConfig && localSyncConfig.shopCode) {
         initFirebaseSync(false);
       }
