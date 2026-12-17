@@ -75,10 +75,34 @@
       }
     }
 
-    /* Dark Mode Overrides */
-    html.dark body {
-      background-color: #0f172a;
-      color: #f8fafc;
+    /* PDF / Print Pagination Protection */
+    #print-invoice-area table {
+      width: 100%;
+      table-layout: auto;
+    }
+    #print-invoice-area tr {
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+    #print-invoice-area .pdf-no-break {
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+    .pdf-export-clone {
+      width: 730px !important;
+      max-width: 730px !important;
+      padding: 20px !important;
+      margin: 0 !important;
+      background: #ffffff !important;
+      color: #0f172a !important;
+      box-sizing: border-box !important;
+      overflow: visible !important;
+    }
+    .pdf-export-clone * {
+      box-sizing: border-box !important;
+    }
+    .pdf-export-clone .overflow-x-auto {
+      overflow: visible !important;
     }
     html.dark .bg-white {
       background-color: #1e293b !important;
@@ -1628,18 +1652,6 @@
     </div>
   </div>
 
-  <!-- Delete Catalog Item Confirmation -->
-  <div id="modal-confirm-delete-item" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
-    <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-      <h3 class="text-base font-extrabold text-slate-900">Delete Catalog Item?</h3>
-      <p id="delete-item-confirm-text" class="text-xs text-slate-600">Are you sure you want to remove this item from your catalog?</p>
-      <div class="flex justify-end gap-2">
-        <button type="button" onclick="closeModal('modal-confirm-delete-item')" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 bg-slate-100">Cancel</button>
-        <button type="button" onclick="confirmDeleteCatalogItem()" class="px-4 py-2 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-700">Delete Item</button>
-      </div>
-    </div>
-  </div>
-
   <!-- Delete Calendar Booking Confirmation -->
   <div id="modal-confirm-delete-booking" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
     <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4">
@@ -1949,6 +1961,8 @@
     let firebaseDbInstance = null;
     let firebaseUnsubscribe = null;
     let isFirebaseLive = false;
+    let html5BillQrScanner = null;
+    let isProcessingScannedBillQr = false;
 
     // =========================================================================
     // CORE HELPERS
@@ -3199,15 +3213,87 @@
       openInstantQrModal(activePreviewBillId);
     }
 
-    // =========================================================================
-    // OFFLINE PER-BILL QR SHARE & IN-APP CAMERA SCANNER
-    // =========================================================================
-    let html5BillQrScanner = null;
-    let isProcessingScannedBillQr = false;
+    function downloadActiveInvoicePDF() {
+      const sourceEl = document.getElementById('print-invoice-area');
+      if (!sourceEl || typeof html2pdf === 'undefined') {
+        showToast('PDF library not ready. Try Print A4 instead.', 'error');
+        return;
+      }
+
+      const bill = bills.find((b) => b.id === activePreviewBillId);
+      const fileName = `${(bill?.billNumber || 'Invoice').replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+
+      // Clone into a fixed A4-proportioned wrapper so mobile width never clips the right side
+      const wrapper = document.createElement('div');
+      wrapper.style.position = 'fixed';
+      wrapper.style.left = '-9999px';
+      wrapper.style.top = '0';
+      wrapper.style.width = '730px';
+      wrapper.style.background = '#ffffff';
+      wrapper.style.zIndex = '-1';
+
+      const clone = sourceEl.cloneNode(true);
+      clone.classList.add('pdf-export-clone');
+      clone.classList.remove('overflow-y-auto', 'flex-1');
+      clone.style.maxHeight = 'none';
+      clone.style.height = 'auto';
+
+      // Copy live canvas pixels (for UPI QR inside the invoice)
+      const origCanvases = sourceEl.querySelectorAll('canvas');
+      const cloneCanvases = clone.querySelectorAll('canvas');
+      origCanvases.forEach((origCanvas, idx) => {
+        if (cloneCanvases[idx]) {
+          const ctx = cloneCanvases[idx].getContext('2d');
+          cloneCanvases[idx].width = origCanvas.width;
+          cloneCanvases[idx].height = origCanvas.height;
+          ctx.drawImage(origCanvas, 0, 0);
+        }
+      });
+
+      wrapper.appendChild(clone);
+      document.body.appendChild(wrapper);
+
+      showToast('Generating A4 PDF...', 'success');
+
+      const opt = {
+        margin: [8, 8, 8, 8],
+        filename: fileName,
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: {
+          scale: 2,
+          useCORS: true,
+          backgroundColor: '#ffffff',
+          windowWidth: 800,
+          scrollX: 0,
+          scrollY: 0
+        },
+        jsPDF: {
+          unit: 'mm',
+          format: 'a4',
+          orientation: 'portrait'
+        },
+        pagebreak: {
+          mode: ['css', 'legacy'],
+          avoid: ['tr', '.pdf-no-break']
+        }
+      };
+
+      html2pdf()
+        .set(opt)
+        .from(clone)
+        .save()
+        .then(() => {
+          document.body.removeChild(wrapper);
+          showToast('PDF downloaded!');
+        })
+        .catch(() => {
+          document.body.removeChild(wrapper);
+          showToast('Failed to generate PDF. Use Print A4 instead.', 'error');
+        });
+    }
 
     function encodeBillPayloadForQr(bill) {
       const compact = {
-        v: 1,
         b: bill.billNumber || '',
         n: bill.customerName || '',
         p: bill.customerPhone || '',
@@ -3215,7 +3301,7 @@
         ed: bill.eventDate || '',
         rd: bill.returnDate || bill.eventDate || '',
         vn: bill.eventVenue || '',
-        i: (bill.items || []).map((it) => [it.name || '', Number(it.qty) || 1, Number(it.days) || 1, Number(it.rate) || 0]),
+        i: (bill.items || []).map((r) => [r.name || '', Number(r.qty) || 1, Number(r.days) || 1, Number(r.rate) || 0]),
         tc: Number(bill.transportCharge) || 0,
         da: Number(bill.discountAmount) || 0,
         sd: Number(bill.securityDeposit) || 0,
@@ -3224,11 +3310,431 @@
         ir: bill.itemsReturned ? 1 : 0,
         nt: bill.notes || ''
       };
-      const json = JSON.stringify(compact);
-      const bytes = new TextEncoder().encode(json);
+      const bytes = new TextEncoder().encode(JSON.stringify(compact));
       let bin = '';
       for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
       return 'MLTD1:' + btoa(bin);
+    }
+
+    function openInvoicePreview(billId) {
+      const bill = bills.find((b) => b.id === billId);
+      if (!bill) return;
+      activePreviewBillId = bill.id;
+      const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+      setText('preview-modal-billno', bill.billNumber || '');
+      setText('inv-biz-name', businessProfile.name || DEFAULT_BUSINESS_PROFILE.name);
+      setText('inv-biz-tagline', businessProfile.tagline || DEFAULT_BUSINESS_PROFILE.tagline);
+      setText('inv-biz-address', businessProfile.address || DEFAULT_BUSINESS_PROFILE.address);
+      setText('inv-biz-phone', 'Phone: ' + (businessProfile.phone || DEFAULT_BUSINESS_PROFILE.phone));
+      setText('inv-sign-biz-name', businessProfile.name || DEFAULT_BUSINESS_PROFILE.name);
+      setText('inv-doc-no', bill.billNumber || '');
+      setText('inv-doc-date', formatDisplayDate(bill.createdDate || getTodayISO()));
+      const due = Number(bill.balanceDue) || 0;
+      setText('inv-doc-status', due <= 0 ? 'PAID' : 'BALANCE PENDING');
+      setText('inv-cust-name', bill.customerName || '');
+      setText('inv-cust-phone', bill.customerPhone ? 'Phone: ' + bill.customerPhone : '');
+      setText('inv-cust-venue', bill.eventVenue || '');
+      setText('inv-event-name', bill.eventName || '—');
+      setText('inv-event-date', formatDisplayDate(bill.eventDate));
+      setText('inv-return-date', formatDisplayDate(bill.returnDate));
+      setText('inv-notes', bill.notes || '1. Damaged or missing items will be charged extra at replacement cost.\n2. Goods must be returned on the agreed return date; extra days will be billed per day.');
+
+      const tbody = document.getElementById('inv-items-tbody');
+      if (tbody) {
+        tbody.innerHTML = (bill.items || [])
+          .map((r, i) => {
+            const total = (Number(r.qty) || 0) * (Number(r.days) || 0) * (Number(r.rate) || 0);
+            return `<tr>
+              <td class="py-2 px-2 sm:px-3 text-slate-500">${i + 1}</td>
+              <td class="py-2 px-2 sm:px-3 font-semibold text-slate-900">${escapeHTML(r.name)}</td>
+              <td class="py-2 px-2 sm:px-3 text-center">${Number(r.qty) || 0}</td>
+              <td class="py-2 px-2 sm:px-3 text-center">${Number(r.days) || 0}</td>
+              <td class="py-2 px-2 sm:px-3 text-right">${formatCurrency(r.rate)}</td>
+              <td class="py-2 px-2 sm:px-3 text-right font-bold text-slate-900">${formatCurrency(total)}</td>
+            </tr>`;
+          })
+          .join('');
+      }
+
+      setText('inv-subtotal', formatCurrency(bill.subtotal));
+      setText('inv-transport', formatCurrency(bill.transportCharge));
+      setText('inv-discount', '-' + formatCurrency(bill.discountAmount));
+      setText('inv-deposit', formatCurrency(bill.securityDeposit));
+      setText('inv-grand-total', formatCurrency(bill.grandTotal));
+      setText('inv-pay-mode', bill.paymentMode || 'Cash');
+      setText('inv-amount-paid', formatCurrency(bill.amountPaid));
+      setText('inv-balance-due', formatCurrency(due));
+
+      document.getElementById('inv-row-transport')?.classList.toggle('hidden', !(Number(bill.transportCharge) > 0));
+      document.getElementById('inv-row-discount')?.classList.toggle('hidden', !(Number(bill.discountAmount) > 0));
+      document.getElementById('inv-row-deposit')?.classList.toggle('hidden', !(Number(bill.securityDeposit) > 0));
+
+      const qrBox = document.getElementById('inv-upi-qr-box');
+      const qrCanvas = document.getElementById('inv-upi-qr-canvas');
+      const qrImg = document.getElementById('inv-uploaded-qr-img');
+      if (qrBox && (businessProfile.upiId || businessProfile.uploadedQrDataUrl) && due > 0) {
+        qrBox.classList.remove('hidden');
+        setText('inv-upi-id-text', businessProfile.upiId || 'Scan to Pay');
+        setText('inv-upi-amount-text', 'Amount: ' + formatCurrency(due));
+        if (businessProfile.upiId && qrCanvas && window.QRious) {
+          qrCanvas.classList.remove('hidden');
+          if (qrImg) qrImg.classList.add('hidden');
+          const uri = `upi://pay?pa=${encodeURIComponent(businessProfile.upiId)}&pn=${encodeURIComponent(businessProfile.name || 'Mahalaxmi Tent & Decor')}&am=${due.toFixed(2)}&cu=INR&tn=${encodeURIComponent('Bill ' + (bill.billNumber || ''))}`;
+          new QRious({ element: qrCanvas, value: uri, size: 160, level: 'M' });
+        } else if (businessProfile.uploadedQrDataUrl && qrImg) {
+          if (qrCanvas) qrCanvas.classList.add('hidden');
+          qrImg.src = businessProfile.uploadedQrDataUrl;
+          qrImg.classList.remove('hidden');
+        }
+      } else if (qrBox) {
+        qrBox.classList.add('hidden');
+      }
+      openModal('modal-invoice-preview');
+    }
+
+    function shareActiveInvoiceWhatsApp() {
+      const bill = bills.find((b) => b.id === activePreviewBillId);
+      if (!bill) return;
+      const msg = [
+        `*${businessProfile.name || 'Mahalaxmi Tent & Decor'}*`,
+        `Invoice: ${bill.billNumber}`,
+        `Customer: ${bill.customerName}`,
+        `Event Date: ${formatDisplayDate(bill.eventDate)}`,
+        `Grand Total: ${formatCurrency(bill.grandTotal)}`,
+        `Paid: ${formatCurrency(bill.amountPaid)}`,
+        `Balance Due: ${formatCurrency(bill.balanceDue)}`,
+        '',
+        'Thank you for choosing us!'
+      ].join('\n');
+      const phone = (bill.customerPhone || '').replace(/\D/g, '');
+      const url = phone
+        ? `https://wa.me/${phone.length === 10 ? '91' + phone : phone}?text=${encodeURIComponent(msg)}`
+        : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+      window.open(url, '_blank');
+    }
+
+    // =========================================================================
+    // ITEMS CATALOG
+    // =========================================================================
+    function renderItemsSection() {
+      const container = document.getElementById('items-grid-container');
+      const catFilter = document.getElementById('items-category-filter');
+      if (!container) return;
+      if (catFilter && catFilter.options.length <= 1) {
+        const cats = [...new Set(catalogItems.map((i) => i.category || 'General'))].sort();
+        catFilter.innerHTML = `<option value="ALL">All Categories</option>` + cats.map((c) => `<option value="${escapeHTML(c)}">${escapeHTML(c)}</option>`).join('');
+      }
+      const q = (document.getElementById('items-search-input')?.value || '').trim().toLowerCase();
+      const cat = catFilter?.value || 'ALL';
+      const filtered = catalogItems.filter((i) => (!q || i.name.toLowerCase().includes(q)) && (cat === 'ALL' || (i.category || 'General') === cat));
+      if (filtered.length === 0) {
+        container.innerHTML = `<div class="col-span-full bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">No items found.</div>`;
+        return;
+      }
+      container.innerHTML = filtered
+        .map((i) => `
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <p class="text-sm font-extrabold text-slate-900 truncate">${escapeHTML(i.name)}</p>
+              <p class="text-xs text-slate-500">${escapeHTML(i.category || 'General')} • ${escapeHTML(i.unit || 'Piece')}</p>
+            </div>
+            <div class="text-right shrink-0">
+              <p class="text-sm font-extrabold text-indigo-600">₹${Number(i.rate) || 0}/day</p>
+              <div class="flex gap-2 justify-end mt-1">
+                <button type="button" onclick="openCatalogModal('${escapeHTML(i.id)}')" class="text-[11px] font-bold text-slate-600 hover:text-indigo-600">Edit</button>
+                <button type="button" onclick="openDeleteCatalogItemModal('${escapeHTML(i.id)}')" class="text-[11px] font-bold text-rose-600">Delete</button>
+              </div>
+            </div>
+          </div>
+        `).join('');
+    }
+
+    function openCatalogModal(itemId = null) {
+      pendingAddItemBillRowIdx = null;
+      const item = itemId ? catalogItems.find((i) => i.id === itemId) : null;
+      document.getElementById('cat-modal-title').textContent = item ? 'Edit Catalog Item' : 'Add Catalog Item';
+      document.getElementById('cat-form-id').value = item?.id || '';
+      document.getElementById('cat-form-name').value = item?.name || '';
+      document.getElementById('cat-form-rate').value = item ? item.rate : '';
+      document.getElementById('cat-form-unit').value = item?.unit || 'Piece';
+      document.getElementById('cat-form-category').value = item?.category || 'General';
+      openModal('modal-catalog-item');
+    }
+
+    function submitCatalogItemForm(e) {
+      e.preventDefault();
+      const id = document.getElementById('cat-form-id').value;
+      const obj = {
+        id: id || generateId('itm'),
+        name: document.getElementById('cat-form-name').value.trim(),
+        rate: Number(document.getElementById('cat-form-rate').value) || 0,
+        unit: document.getElementById('cat-form-unit').value.trim() || 'Piece',
+        category: document.getElementById('cat-form-category').value || 'General'
+      };
+      if (id) {
+        const idx = catalogItems.findIndex((i) => i.id === id);
+        if (idx !== -1) catalogItems[idx] = obj;
+      } else {
+        catalogItems.unshift(obj);
+      }
+      saveAllDataToStorage();
+      closeModal('modal-catalog-item');
+      renderItemsSection();
+      showToast(id ? 'Item updated!' : 'Item added!');
+    }
+
+    function openDeleteCatalogItemModal(itemId) {
+      const item = catalogItems.find((i) => i.id === itemId);
+      if (!item) return;
+      pendingDeleteItemId = itemId;
+      pendingDeleteItemExpectedName = (item.name || '').trim();
+      document.getElementById('delete-item-confirm-text').textContent = `Remove "${item.name}" from your catalog?`;
+      document.getElementById('delete-item-expected-name').textContent = pendingDeleteItemExpectedName;
+      document.getElementById('delete-item-confirm-input').value = '';
+      document.getElementById('delete-item-confirm-btn').disabled = true;
+      openModal('modal-confirm-delete-item');
+    }
+
+    function validateDeleteItemInput() {
+      const val = document.getElementById('delete-item-confirm-input')?.value.trim().toLowerCase() || '';
+      document.getElementById('delete-item-confirm-btn').disabled = val !== pendingDeleteItemExpectedName.toLowerCase();
+    }
+
+    function confirmDeleteCatalogItem() {
+      if (!pendingDeleteItemId) return;
+      catalogItems = catalogItems.filter((i) => i.id !== pendingDeleteItemId);
+      pendingDeleteItemId = null;
+      pendingDeleteItemExpectedName = '';
+      saveAllDataToStorage();
+      closeModal('modal-confirm-delete-item');
+      renderItemsSection();
+      showToast('Item deleted.');
+    }
+
+    // =========================================================================
+    // CUSTOMERS
+    // =========================================================================
+    function renderCustomersSection() {
+      const container = document.getElementById('customers-grid-container');
+      if (!container) return;
+      const q = (document.getElementById('customers-search-input')?.value || '').trim().toLowerCase();
+      const filtered = customers.filter((c) => !q || (c.name || '').toLowerCase().includes(q) || (c.phone || '').toLowerCase().includes(q) || (c.address || '').toLowerCase().includes(q));
+      if (filtered.length === 0) {
+        container.innerHTML = `<div class="col-span-full bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">No customers found.</div>`;
+        return;
+      }
+      container.innerHTML = filtered.map((c) => {
+        const cBills = bills.filter((b) => (b.customerName || '').trim().toLowerCase() === (c.name || '').trim().toLowerCase());
+        const due = cBills.reduce((s, b) => s + (Number(b.balanceDue) || 0), 0);
+        return `
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-2">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-extrabold text-slate-900">${escapeHTML(c.name)}</h3>
+                <p class="text-xs text-slate-500">${escapeHTML(c.phone || 'No phone')} ${c.address ? '• ' + escapeHTML(c.address) : ''}</p>
+              </div>
+              <span class="text-xs font-extrabold ${due > 0 ? 'text-rose-600' : 'text-emerald-600'}">${due > 0 ? 'Due ' + formatCurrency(due) : 'Clear'}</span>
+            </div>
+            <div class="flex gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onclick="openCustomerModal('${escapeHTML(c.id)}')" class="text-xs font-bold text-slate-600 hover:text-indigo-600">Edit</button>
+              <button type="button" onclick="openDeleteCustomerModal('${escapeHTML(c.id)}')" class="ml-auto text-xs font-bold text-rose-600">Delete</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function openCustomerModal(custId = null) {
+      const c = custId ? customers.find((x) => x.id === custId) : null;
+      document.getElementById('cust-modal-title').textContent = c ? 'Edit Customer' : 'Add Customer';
+      document.getElementById('cust-form-id').value = c?.id || '';
+      document.getElementById('cust-form-name').value = c?.name || '';
+      document.getElementById('cust-form-phone').value = c?.phone || '';
+      document.getElementById('cust-form-address').value = c?.address || '';
+      openModal('modal-customer');
+    }
+
+    function submitCustomerForm(e) {
+      e.preventDefault();
+      const id = document.getElementById('cust-form-id').value;
+      const obj = {
+        id: id || generateId('cust'),
+        name: document.getElementById('cust-form-name').value.trim(),
+        phone: document.getElementById('cust-form-phone').value.trim(),
+        address: document.getElementById('cust-form-address').value.trim()
+      };
+      if (id) {
+        const idx = customers.findIndex((c) => c.id === id);
+        if (idx !== -1) customers[idx] = obj;
+      } else {
+        customers.unshift(obj);
+      }
+      saveAllDataToStorage();
+      closeModal('modal-customer');
+      renderCustomersSection();
+      showToast(id ? 'Customer updated!' : 'Customer added!');
+    }
+
+    function openDeleteCustomerModal(custId) {
+      const c = customers.find((x) => x.id === custId);
+      if (!c) return;
+      pendingDeleteCustomerTarget = custId;
+      document.getElementById('delete-customer-modal-title').textContent = 'Delete Customer?';
+      document.getElementById('delete-customer-confirm-text').textContent = `Delete "${c.name}" from your directory?`;
+      openModal('modal-confirm-delete-customer');
+    }
+
+    function openConfirmDeleteAllCustomersModal() {
+      pendingDeleteCustomerTarget = 'ALL';
+      document.getElementById('delete-customer-modal-title').textContent = 'Delete All Customers?';
+      document.getElementById('delete-customer-confirm-text').textContent = 'This will remove all customers from your directory (bills stay safe).';
+      openModal('modal-confirm-delete-customer');
+    }
+
+    function confirmDeleteCustomer() {
+      if (pendingDeleteCustomerTarget === 'ALL') customers = [];
+      else if (pendingDeleteCustomerTarget) customers = customers.filter((c) => c.id !== pendingDeleteCustomerTarget);
+      pendingDeleteCustomerTarget = null;
+      saveAllDataToStorage();
+      closeModal('modal-confirm-delete-customer');
+      renderCustomersSection();
+      showToast('Customer(s) deleted.');
+    }
+
+    // =========================================================================
+    // PROFITS & EXPENSES
+    // =========================================================================
+    function renderProfitsSection() {
+      const rev = bills.reduce((s, b) => s + (Number(b.grandTotal) || 0), 0);
+      const col = bills.reduce((s, b) => s + (Number(b.amountPaid) || 0), 0);
+      const exp = expenses.reduce((s, x) => s + (Number(x.amount) || 0), 0);
+      const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+      setText('profit-kpi-revenue', formatCurrency(rev));
+      setText('profit-kpi-bills-count', `${bills.length} invoice(s)`);
+      setText('profit-kpi-collected', formatCurrency(col));
+      setText('profit-kpi-pending', `${formatCurrency(Math.max(0, rev - col))} pending`);
+      setText('profit-kpi-expenses', formatCurrency(exp));
+      setText('profit-kpi-expenses-count', `${expenses.length} expense(s)`);
+      setText('profit-kpi-net', formatCurrency(rev - exp));
+      setText('profit-kpi-cash-net', `Cash Net: ${formatCurrency(col - exp)}`);
+
+      const list = document.getElementById('expenses-list-container');
+      if (list) {
+        list.innerHTML = expenses.length === 0
+          ? `<p class="text-xs text-slate-400">No expenses logged yet.</p>`
+          : expenses.map((x) => `
+            <div class="p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-2 text-xs">
+              <div><p class="font-bold text-slate-900">${escapeHTML(x.title)}</p><p class="text-slate-500">${formatDisplayDate(x.date)} • ${escapeHTML(x.category || 'Other')}</p></div>
+              <p class="font-extrabold text-rose-600">${formatCurrency(x.amount)}</p>
+            </div>
+          `).join('');
+      }
+    }
+
+    function openExpenseModal() {
+      document.getElementById('exp-form-title').value = '';
+      document.getElementById('exp-form-amount').value = '';
+      document.getElementById('exp-form-date').value = getTodayISO();
+      openModal('modal-expense');
+    }
+
+    function submitExpenseForm(e) {
+      e.preventDefault();
+      expenses.unshift({
+        id: generateId('exp'),
+        title: document.getElementById('exp-form-title').value.trim(),
+        amount: Number(document.getElementById('exp-form-amount').value) || 0,
+        date: document.getElementById('exp-form-date').value || getTodayISO(),
+        category: document.getElementById('exp-form-category').value || 'Other'
+      });
+      saveAllDataToStorage();
+      closeModal('modal-expense');
+      renderProfitsSection();
+      showToast('Expense logged!');
+    }
+
+    // =========================================================================
+    // BOOKING CALENDAR
+    // =========================================================================
+    function renderCalendarSection() {
+      const label = document.getElementById('calendar-month-label');
+      const grid = document.getElementById('calendar-grid');
+      if (!label || !grid) return;
+      const year = currentCalendarDate.getFullYear();
+      const month = currentCalendarDate.getMonth();
+      label.textContent = currentCalendarDate.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+      const firstDay = new Date(year, month, 1).getDay();
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+      let html = '';
+      for (let i = 0; i < firstDay; i++) html += `<div></div>`;
+      for (let d = 1; d <= daysInMonth; d++) {
+        const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const hasEvent = calendarBookings.some((b) => b.date === iso) || bills.some((b) => b.eventDate === iso);
+        const isSel = iso === selectedCalendarDate;
+        html += `<button type="button" onclick="selectedCalendarDate='${iso}'; renderCalendarSection();" class="p-2 rounded-xl text-xs font-bold ${isSel ? 'bg-indigo-600 text-white' : hasEvent ? 'bg-amber-100 text-amber-900' : 'bg-slate-50 text-slate-700 hover:bg-slate-100'}">${d}</button>`;
+      }
+      grid.innerHTML = html;
+      const dayLabel = document.getElementById('calendar-selected-date-label');
+      if (dayLabel) dayLabel.textContent = formatDisplayDate(selectedCalendarDate);
+      const dayEvents = document.getElementById('calendar-day-events');
+      if (dayEvents) {
+        const matches = [
+          ...calendarBookings.filter((b) => b.date === selectedCalendarDate).map((b) => ({ title: b.event, sub: b.customer })),
+          ...bills.filter((b) => b.eventDate === selectedCalendarDate).map((b) => ({ title: b.eventName || 'Rental Event', sub: b.customerName }))
+        ];
+        dayEvents.innerHTML = matches.length === 0
+          ? `<p class="text-xs text-slate-400">No events booked on this date.</p>`
+          : matches.map((m) => `<div class="p-3 rounded-xl border border-slate-200 bg-slate-50 text-xs"><p class="font-bold text-slate-900">${escapeHTML(m.title)}</p><p class="text-slate-500">${escapeHTML(m.sub)}</p></div>`).join('');
+      }
+    }
+
+    function changeCalendarMonth(delta) {
+      currentCalendarDate.setMonth(currentCalendarDate.getMonth() + delta);
+      renderCalendarSection();
+    }
+
+    function openBookDateModal(defaultDate = null) {
+      document.getElementById('book-form-event').value = '';
+      document.getElementById('book-form-date').value = defaultDate || selectedCalendarDate || getTodayISO();
+      document.getElementById('book-form-customer').value = '';
+      document.getElementById('book-form-phone').value = '';
+      document.getElementById('book-form-venue').value = '';
+      openModal('modal-book-date');
+    }
+
+    function submitBookDateForm(e) {
+      e.preventDefault();
+      calendarBookings.unshift({
+        id: generateId('book'),
+        event: document.getElementById('book-form-event').value.trim(),
+        date: document.getElementById('book-form-date').value,
+        customer: document.getElementById('book-form-customer').value.trim(),
+        phone: document.getElementById('book-form-phone').value.trim(),
+        venue: document.getElementById('book-form-venue').value.trim()
+      });
+      saveAllDataToStorage();
+      closeModal('modal-book-date');
+      renderCalendarSection();
+      showToast('Event date reserved!');
+    }
+
+    function confirmDeleteBooking() {
+      closeModal('modal-confirm-delete-booking');
+    }
+
+    function shareCustomerLedgerWhatsApp() {
+      const name = document.getElementById('ledger-cust-name')?.textContent || 'Customer';
+      const billed = document.getElementById('ledger-total-billed')?.textContent || '₹0.00';
+      const paid = document.getElementById('ledger-total-paid')?.textContent || '₹0.00';
+      const due = document.getElementById('ledger-total-due')?.textContent || '₹0.00';
+      const msg = [
+        `*${businessProfile.name || 'Mahalaxmi Tent & Decor'}*`,
+        `Khata Summary: ${name}`,
+        `Total Billed: ${billed}`,
+        `Total Paid: ${paid}`,
+        `Net Balance Due: ${due}`
+      ].join('\n');
+      window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
     }
 
     function decodeBillPayloadFromQr(text) {
