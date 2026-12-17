@@ -87,8 +87,8 @@
     .pdf-export-clone {
       width: 730px !important;
       max-width: 730px !important;
-      padding: 20px !important;
-      margin: 0 !important;
+      padding: 24px !important;
+      margin: 0 auto !important;
       background: #ffffff !important;
       color: #0f172a !important;
       box-sizing: border-box !important;
@@ -721,7 +721,7 @@
         </div>
       </div>
 
-      <div id="print-invoice-area" class="p-4 sm:p-8 bg-white text-slate-900 space-y-5 overflow-y-auto flex-1">
+      <div id="print-invoice-area" class="p-4 sm:p-8 bg-white text-slate-900 space-y-5 overflow-y-auto flex-1 mx-auto w-full max-w-3xl">
         <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b-2 border-slate-900 pb-4">
           <div>
             <h1 id="inv-biz-name" class="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">Mahalaxmi Tent &amp; Decor</h1>
@@ -1056,9 +1056,9 @@
         </div>
         <button type="button" onclick="closeModal('modal-share-bill-qr')" class="text-slate-400 hover:text-slate-700 text-2xl font-bold leading-none">&times;</button>
       </div>
-      <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col items-center text-center space-y-2.5">
-        <div class="p-3 bg-white rounded-xl shadow-xs border border-slate-200 flex items-center justify-center">
-          <canvas id="share-bill-qr-canvas" class="w-64 h-64 block mx-auto" style="image-rendering: pixelated;"></canvas>
+      <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col items-center text-center space-y-2.5 overflow-hidden">
+        <div class="w-full max-w-[260px] mx-auto p-3 bg-white rounded-xl shadow-xs border border-slate-200 flex items-center justify-center">
+          <canvas id="share-bill-qr-canvas" class="w-full max-w-[236px] aspect-square block mx-auto" style="image-rendering: pixelated;"></canvas>
         </div>
         <p class="text-[11px] text-slate-600 font-medium">On the other phone, tap <b>Scan Bill QR</b> on the Bills home page and scan this code.</p>
         <p id="share-bill-qr-warning" class="hidden text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg">Dense QR — turn screen brightness up or use Copy Bill Code below.</p>
@@ -1818,7 +1818,7 @@
       const fileName = `${(bill?.billNumber || 'Invoice').replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
 
       const wrapper = document.createElement('div');
-      wrapper.style.cssText = 'position:fixed;left:-9999px;top:0;width:730px;background:#fff;z-index:-1;';
+      wrapper.style.cssText = 'position:fixed;left:-9999px;top:0;width:794px;display:flex;justify-content:center;background:#ffffff;z-index:-1;';
       const clone = sourceEl.cloneNode(true);
       clone.classList.add('pdf-export-clone');
       clone.classList.remove('overflow-y-auto', 'flex-1');
@@ -1841,14 +1841,14 @@
 
       html2pdf()
         .set({
-          margin: [8, 8, 8, 8],
+          margin: [10, 0, 10, 0],
           filename: fileName,
           image: { type: 'jpeg', quality: 0.98 },
-          html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', windowWidth: 800, scrollX: 0, scrollY: 0 },
+          html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', windowWidth: 794, scrollX: 0, scrollY: 0 },
           jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
           pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.pdf-no-break'] }
         })
-        .from(clone)
+        .from(wrapper)
         .save()
         .then(() => {
           document.body.removeChild(wrapper);
@@ -1962,8 +1962,9 @@
       document.getElementById('share-bill-qr-subtitle').textContent = `${bill.billNumber} • ${bill.customerName}`;
       document.getElementById('share-bill-qr-warning').classList.toggle('hidden', payload.length < 1800);
       if (window.QRious) {
+        const off = document.createElement('canvas');
         new QRious({
-          element: document.getElementById('share-bill-qr-canvas'),
+          element: off,
           value: payload,
           size: 480,
           padding: 0,
@@ -1971,6 +1972,38 @@
           foreground: '#0f172a',
           level: 'L'
         });
+        // Auto-crop any extra white margin produced by QRious so the QR is 100% centered
+        const octx = off.getContext('2d');
+        const imgData = octx.getImageData(0, 0, off.width, off.height);
+        const d = imgData.data;
+        let minX = off.width, minY = off.height, maxX = 0, maxY = 0;
+        for (let y = 0; y < off.height; y++) {
+          for (let x = 0; x < off.width; x++) {
+            const idx = (y * off.width + x) * 4;
+            if (d[idx] < 200 || d[idx + 1] < 200 || d[idx + 2] < 200) {
+              if (x < minX) minX = x;
+              if (y < minY) minY = y;
+              if (x > maxX) maxX = x;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+        const target = document.getElementById('share-bill-qr-canvas');
+        const cw = Math.max(1, maxX - minX + 1);
+        const ch = Math.max(1, maxY - minY + 1);
+        target.width = 480;
+        target.height = 480;
+        const tctx = target.getContext('2d');
+        tctx.fillStyle = '#ffffff';
+        tctx.fillRect(0, 0, 480, 480);
+        tctx.imageSmoothingEnabled = false;
+        const pad = 16;
+        const drawSize = 480 - pad * 2;
+        if (maxX >= minX && maxY >= minY) {
+          tctx.drawImage(off, minX, minY, cw, ch, pad, pad, drawSize, drawSize);
+        } else {
+          tctx.drawImage(off, 0, 0, off.width, off.height, pad, pad, drawSize, drawSize);
+        }
       }
       openModal('modal-share-bill-qr');
     }
