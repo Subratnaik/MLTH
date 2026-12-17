@@ -1818,7 +1818,7 @@
       const fileName = `${(bill?.billNumber || 'Invoice').replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
 
       const wrapper = document.createElement('div');
-      wrapper.style.cssText = 'position:fixed;left:-9999px;top:0;width:794px;display:flex;justify-content:center;background:#ffffff;z-index:-1;';
+      wrapper.style.cssText = 'position:fixed;left:0;top:0;width:794px;background:#ffffff;z-index:9999;pointer-events:none;opacity:1;';
       const clone = sourceEl.cloneNode(true);
       clone.classList.add('pdf-export-clone');
       clone.classList.remove('overflow-y-auto', 'flex-1');
@@ -1844,11 +1844,11 @@
           margin: [10, 0, 10, 0],
           filename: fileName,
           image: { type: 'jpeg', quality: 0.98 },
-          html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', windowWidth: 794, scrollX: 0, scrollY: 0 },
+          html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', width: 794, windowWidth: 794, scrollX: 0, scrollY: 0 },
           jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
           pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.pdf-no-break'] }
         })
-        .from(wrapper)
+        .from(clone)
         .save()
         .then(() => {
           document.body.removeChild(wrapper);
