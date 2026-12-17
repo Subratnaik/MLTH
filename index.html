@@ -1219,6 +1219,9 @@
       return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
     function getNextBillNumber() {
+      if (bills.length === 0) {
+        localStorage.setItem(STORAGE_KEYS.COUNTER, '0');
+      }
       const count = (Number(localStorage.getItem(STORAGE_KEYS.COUNTER)) || 0) + 1;
       return `MLTD-${new Date().getFullYear()}-${String(count).padStart(3, '0')}`;
     }
@@ -1591,7 +1594,10 @@
         document.getElementById('reset-modal-confirm-btn').textContent = 'Yes, Reset Now';
         return;
       }
-      if (pendingResetType === 'bills' || pendingResetType === 'all') bills = [];
+      if (pendingResetType === 'bills' || pendingResetType === 'all') {
+        bills = [];
+        localStorage.setItem(STORAGE_KEYS.COUNTER, '0');
+      }
       if (pendingResetType === 'customers' || pendingResetType === 'all') customers = [];
       if (pendingResetType === 'items' || pendingResetType === 'all') catalogItems = [...DEFAULT_CATALOG_ITEMS];
       if (pendingResetType === 'all') { expenses = []; calendarBookings = []; }
@@ -1693,6 +1699,9 @@
     function validateDeleteBillInput() { document.getElementById('delete-bill-confirm-btn').disabled = (document.getElementById('delete-bill-confirm-input').value.trim().toLowerCase() !== pendingDeleteBillExpectedName.toLowerCase()); }
     function confirmDeleteBill() {
       bills = bills.filter((b) => b.id !== pendingDeleteBillId);
+      if (bills.length === 0) {
+        localStorage.setItem(STORAGE_KEYS.COUNTER, '0');
+      }
       pendingDeleteBillId = null; pendingDeleteBillExpectedName = '';
       saveAllDataToStorage(); closeModal('modal-confirm-delete-bill'); renderBillsSection(); showToast('Bill deleted.');
     }
