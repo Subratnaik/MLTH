@@ -13,7 +13,10 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js"></script>
-  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <!-- Firebase Compat SDKs (No npm/build step required) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -412,54 +415,47 @@
             <div>
               <div class="flex items-center gap-2">
                 <h2 id="builder-title" class="text-lg sm:text-xl font-extrabold text-slate-900">Create Rental Bill</h2>
-                <span id="editing-badge" class="hidden px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200">
-                  Editing Existing Bill
-                </span>
+                <span id="editing-badge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">Editing</span>
               </div>
+              <p class="text-xs text-slate-500">Fill in customer details, event dates &amp; rental items.</p>
             </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <label class="text-xs font-semibold text-slate-500">Invoice No.</label>
+            <input
+              type="text"
+              id="bill-number"
+              class="w-32 px-3 py-1.5 text-xs font-extrabold text-indigo-700 rounded-xl border border-slate-300 bg-slate-50 outline-none"
+            />
           </div>
         </div>
 
         <!-- Customer & Event Details Card -->
-        <div class="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <h3 class="text-sm font-bold uppercase tracking-wider text-slate-500">1. Customer &amp; Event Details</h3>
-          </div>
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-5 space-y-4">
+          <h3 class="text-sm font-bold uppercase tracking-wider text-slate-500 border-b border-slate-100 pb-3">1. Customer &amp; Event Details</h3>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div>
-              <label class="block text-xs font-semibold text-slate-600 mb-1">Invoice / Bill No.</label>
-              <input
-                type="text"
-                id="bill-number"
-                class="w-full px-3.5 py-2 text-sm font-semibold rounded-xl border border-slate-300 bg-slate-50 text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none"
-              />
-            </div>
-
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div class="relative">
-              <label class="block text-xs font-semibold text-slate-600 mb-1">Customer Name <span class="text-rose-500">*</span></label>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Customer Full Name <span class="text-rose-500">*</span></label>
               <input
                 type="text"
                 id="customer-name"
+                required
                 autocomplete="off"
-                placeholder="e.g., Rajesh Patel"
-                onfocus="onCustomerNameInput(this.value)"
                 oninput="onCustomerNameInput(this.value)"
-                onblur="setTimeout(() => closeCustomerSuggestions(), 180)"
+                onblur="setTimeout(closeCustomerSuggestions, 180)"
+                placeholder="e.g., Ramesh Sahu"
                 class="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none"
               />
-              <div
-                id="customer-name-suggestions"
-                class="hidden absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-xl z-40 max-h-52 overflow-y-auto divide-y divide-slate-100"
-              ></div>
+              <div id="customer-name-suggestions" class="hidden absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-xl z-40 max-h-48 overflow-y-auto divide-y divide-slate-100"></div>
             </div>
 
             <div>
-              <label class="block text-xs font-semibold text-slate-600 mb-1">Phone / WhatsApp No.</label>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Phone / WhatsApp Number</label>
               <input
                 type="tel"
                 id="customer-phone"
-                placeholder="e.g., 98610 54321"
+                placeholder="e.g., 98610 12345"
                 class="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none"
               />
             </div>
@@ -469,30 +465,34 @@
               <input
                 type="text"
                 id="event-name"
-                placeholder="e.g., Marriage Reception"
+                placeholder="e.g., Wedding Reception / Haldi"
                 class="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none"
               />
             </div>
 
             <div>
-              <label class="block text-xs font-semibold text-slate-600 mb-1">Event / Delivery Date</label>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Event / Delivery Date <span class="text-rose-500">*</span></label>
               <input
                 type="date"
                 id="event-date"
+                required
+                onchange="syncRentalDaysFromDates()"
                 class="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none"
               />
             </div>
 
             <div>
-              <label class="block text-xs font-semibold text-slate-600 mb-1">Expected Return Date</label>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Expected Return Date <span class="text-rose-500">*</span></label>
               <input
                 type="date"
                 id="return-date"
+                required
+                onchange="syncRentalDaysFromDates()"
                 class="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none"
               />
             </div>
 
-            <div class="sm:col-span-2">
+            <div class="sm:col-span-2 lg:col-span-1">
               <label class="block text-xs font-semibold text-slate-600 mb-1">Event Venue / Customer Address</label>
               <input
                 type="text"
@@ -917,41 +917,41 @@
                 <div class="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-extrabold text-sm">1</div>
                 <div>
                   <h3 class="text-sm font-extrabold text-slate-900">Business Header Settings</h3>
-                  <p class="text-xs text-slate-500">Edit shop name, address, phone number &amp; tagline printed on bills</p>
+                  <p class="text-xs text-slate-500">Edit shop name, address, phone number &amp; invoice tagline</p>
                 </div>
               </div>
               <svg id="sacc-arrow-header" class="w-5 h-5 text-slate-400 transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
               </svg>
             </button>
-            <div id="settings-panel-header" class="settings-panel hidden px-5 pb-5 pt-2 border-t border-slate-100">
+            <div id="settings-panel-header" class="settings-panel hidden px-5 pb-5 pt-3 border-t border-slate-100">
               <form onsubmit="saveBusinessProfileForm(event)" class="space-y-3.5">
-                <div>
-                  <label class="block text-xs font-semibold text-slate-600 mb-1">Business Name</label>
-                  <input type="text" id="biz-form-name" required class="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300" />
-                </div>
-                <div>
-                  <label class="block text-xs font-semibold text-slate-600 mb-1">Address</label>
-                  <input type="text" id="biz-form-address" required class="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300" />
-                </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Business Name</label>
+                    <input type="text" id="biz-form-name" required class="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300" />
+                  </div>
                   <div>
                     <label class="block text-xs font-semibold text-slate-600 mb-1">Phone Number</label>
                     <input type="text" id="biz-form-phone" class="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300" />
                   </div>
-                  <div>
-                    <label class="block text-xs font-semibold text-slate-600 mb-1">Tagline</label>
-                    <input type="text" id="biz-form-tagline" class="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300" />
-                  </div>
                 </div>
-                <div class="flex justify-end pt-1">
-                  <button type="submit" class="px-4 py-2 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700">Save Header Settings</button>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Address</label>
+                  <input type="text" id="biz-form-address" class="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Invoice Tagline</label>
+                  <input type="text" id="biz-form-tagline" class="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300" />
+                </div>
+                <div class="flex justify-end">
+                  <button type="submit" class="px-4 py-2 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 transition">Save Business Header</button>
                 </div>
               </form>
             </div>
           </div>
 
-          <!-- 2. UPI ID & QR Code -->
+          <!-- 2. Payment & UPI QR Settings -->
           <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
             <button
               type="button"
@@ -961,35 +961,28 @@
               <div class="flex items-center gap-3.5">
                 <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-extrabold text-sm">2</div>
                 <div>
-                  <h3 class="text-sm font-extrabold text-slate-900">UPI ID &amp; Payment QR</h3>
-                  <p class="text-xs text-slate-500">Add your UPI ID (for auto-amount QR) or upload a static QR image</p>
+                  <h3 class="text-sm font-extrabold text-slate-900">Payment &amp; UPI QR Settings</h3>
+                  <p class="text-xs text-slate-500">Add your UPI ID or upload a static payment QR image</p>
                 </div>
               </div>
               <svg id="sacc-arrow-upi" class="w-5 h-5 text-slate-400 transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
               </svg>
             </button>
-            <div id="settings-panel-upi" class="settings-panel hidden px-5 pb-5 pt-2 border-t border-slate-100 space-y-4">
-              <form onsubmit="saveUpiSettingsForm(event)" class="space-y-3.5">
+            <div id="settings-panel-upi" class="settings-panel hidden px-5 pb-5 pt-3 border-t border-slate-100 space-y-4">
+              <form onsubmit="saveUpiSettingsForm(event)" class="space-y-3">
                 <div>
-                  <label class="block text-xs font-semibold text-slate-600 mb-1">Merchant UPI ID (Required for Auto-Amount QR)</label>
-                  <input type="text" id="biz-form-upi" placeholder="e.g., mahalaxmitent@okaxis" class="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300" />
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">UPI ID (for auto-filled amount QR)</label>
+                  <input type="text" id="biz-form-upi" placeholder="e.g., yourname@okaxis" class="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300" />
                 </div>
-                <div class="flex justify-end">
-                  <button type="submit" class="px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700">Save UPI ID</button>
-                </div>
+                <button type="submit" class="px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition">Save UPI ID</button>
               </form>
-
-              <div class="border-t border-slate-100 pt-3 space-y-2.5">
-                <label class="block text-xs font-semibold text-slate-600">Or Upload Your GPay / PhonePe QR Image (Optional)</label>
-                <div class="flex flex-wrap items-center gap-2">
-                  <input type="file" id="biz-form-qr-file" accept="image/*" onchange="handleQrImageUpload(event)" class="text-xs text-slate-600" />
-                  <button type="button" id="btn-remove-uploaded-qr" onclick="removeUploadedQrImage()" class="hidden px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-50 text-rose-600 hover:bg-rose-100">
-                    Remove Uploaded QR
-                  </button>
-                </div>
-                <div id="uploaded-qr-preview-box" class="hidden p-3 rounded-xl bg-slate-50 border border-slate-200 inline-block">
-                  <img id="uploaded-qr-preview-img" src="" alt="Uploaded UPI QR" class="w-32 h-32 object-contain rounded-lg" />
+              <div class="pt-3 border-t border-slate-100 space-y-2.5">
+                <label class="block text-xs font-semibold text-slate-600">Or Upload Payment QR Image</label>
+                <input type="file" accept="image/*" onchange="handleQrImageUpload(event)" class="text-xs text-slate-600" />
+                <div id="uploaded-qr-preview-box" class="hidden items-center gap-3 pt-1">
+                  <img id="uploaded-qr-preview-img" src="" alt="Uploaded QR" class="w-20 h-20 object-contain rounded-xl border border-slate-200 p-1 bg-white" />
+                  <button type="button" onclick="removeUploadedQrImage()" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-50 text-rose-600 border border-rose-200">Remove QR</button>
                 </div>
               </div>
             </div>
@@ -1084,16 +1077,16 @@
             </button>
             <div id="settings-panel-backup" class="settings-panel hidden px-5 pb-5 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-3">
               <button type="button" onclick="exportFullBackup()" class="px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700">
-                Export Backup (.json)
+                Export Full Backup (JSON)
               </button>
               <label class="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 cursor-pointer">
-                Import Backup (.json)
+                Import / Restore Backup
                 <input type="file" accept=".json,application/json" onchange="importFullBackup(event)" class="hidden" />
               </label>
             </div>
           </div>
 
-          <!-- 6. Google Drive Account Sync -->
+          <!-- 6. Multi-Phone Real-Time Sync (Firebase Free Spark Plan) -->
           <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
             <button
               type="button"
@@ -1104,10 +1097,10 @@
                 <div class="w-10 h-10 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center font-extrabold text-sm">6</div>
                 <div>
                   <div class="flex items-center gap-2">
-                    <h3 class="text-sm font-extrabold text-slate-900">Google Drive Account Sync</h3>
+                    <h3 class="text-sm font-extrabold text-slate-900">Multi-Phone Real-Time Sync (Firebase)</h3>
                     <span id="sync-status-pill" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">Offline</span>
                   </div>
-                  <p class="text-xs text-slate-500">Sign in with your Google Account on any phone to sync bills &amp; data</p>
+                  <p class="text-xs text-slate-500">Sync bills, customers, items &amp; bookings live across all phones (₹0/month Spark plan)</p>
                 </div>
               </div>
               <svg id="sacc-arrow-sync" class="w-5 h-5 text-slate-400 transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -1118,79 +1111,57 @@
               <div class="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h4 class="text-xs font-extrabold uppercase tracking-wider text-indigo-900">Google Drive Account Sync</h4>
-                    <p class="text-[11px] text-indigo-800 mt-0.5">Sign in with your Google Account on any phone to auto-sync your bills, customers, items &amp; bookings via Google Drive.</p>
+                    <h4 class="text-xs font-extrabold uppercase tracking-wider text-indigo-900">Live Firestore Sync</h4>
+                    <p class="text-[11px] text-indigo-800 mt-0.5">No login screen needed. Uses Anonymous Auth + your Shop Sync Code to connect all phones in real time.</p>
                   </div>
-                  <span id="gdrive-status-badge" class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white text-slate-600 border border-indigo-200">Not Signed In</span>
+                  <span id="fb-status-badge" class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white text-slate-600 border border-indigo-200">Not Connected</span>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-                  <div class="sm:col-span-7">
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Google OAuth Web Client ID</label>
-                    <input
-                      type="text"
-                      id="gdrive-client-id"
-                      placeholder="123456789-xxxx.apps.googleusercontent.com"
-                      onchange="saveGoogleClientId(this.value)"
-                      class="w-full px-3.5 py-2 text-xs font-mono rounded-xl border border-slate-300 bg-white"
-                    />
-                  </div>
-                  <div class="sm:col-span-5 flex gap-2">
-                    <button
-                      type="button"
-                      onclick="signInWithGoogleDrive()"
-                      class="flex-1 px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 transition flex items-center justify-center gap-1.5 shadow-xs"
-                    >
-                      <span>Sign in with Google</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div id="gdrive-connected-actions" class="hidden flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-indigo-200/80">
-                  <span id="gdrive-last-sync-text" class="text-[11px] font-bold text-indigo-900">Connected to Google Drive</span>
-                  <div class="flex flex-wrap items-center gap-2">
-                    <button type="button" onclick="syncUpToGoogleDrive(true)" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-600 text-white hover:bg-emerald-700">
-                      Backup to Drive Now
-                    </button>
-                    <button type="button" onclick="syncDownFromGoogleDrive(true)" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white text-indigo-700 border border-indigo-300 hover:bg-indigo-50">
-                      Load from Drive
-                    </button>
-                    <button type="button" onclick="signOutGoogleDrive()" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-100 text-rose-700">
-                      Sign Out
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- 7. Install Web App (Download Local PNG Icons for GitHub) -->
-          <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-            <button
-              type="button"
-              onclick="toggleSettingsAccordion('pwa')"
-              class="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-slate-50 transition"
-            >
-              <div class="flex items-center gap-3.5">
-                <div class="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center font-extrabold text-sm">7</div>
                 <div>
-                  <h3 class="text-sm font-extrabold text-slate-900">Install App Icons (for GitHub PWA)</h3>
-                  <p class="text-xs text-slate-500">Download 192×192 and 512×512 PNG icons to upload to your GitHub repo</p>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Shop Sync Code (Use the same code on every phone)</label>
+                  <input
+                    type="text"
+                    id="fb-shop-code"
+                    placeholder="e.g., MLTD-DURLAGA"
+                    class="w-full px-3.5 py-2 text-xs font-bold uppercase rounded-xl border border-slate-300 bg-white"
+                  />
                 </div>
-              </div>
-              <svg id="sacc-arrow-pwa" class="w-5 h-5 text-slate-400 transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
-              </svg>
-            </button>
-            <div id="settings-panel-pwa" class="settings-panel hidden px-5 pb-5 pt-3 border-t border-slate-100 space-y-3">
-              <p class="text-xs text-slate-600">Chrome on Android requires local PNG icons inside your <code>MLTD</code> GitHub repository to enable the standalone <b>Install</b> button. Download both PNG files below and upload them to GitHub alongside <code>index.html</code>, <code>manifest.json</code>, and <code>sw.js</code>:</p>
-              <div class="flex flex-wrap gap-2.5">
-                <button type="button" onclick="downloadPwaPngIcon(192)" class="px-4 py-2 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700">
-                  Download icon-192.png
-                </button>
-                <button type="button" onclick="downloadPwaPngIcon(512)" class="px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700">
-                  Download icon-512.png
-                </button>
+
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Firebase Config JSON (Paste from Firebase Console → Project Settings)</label>
+                  <textarea
+                    id="fb-config-json"
+                    rows="5"
+                    placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}'
+                    class="w-full px-3.5 py-2 text-[11px] font-mono rounded-xl border border-slate-300 bg-white"
+                  ></textarea>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onclick="saveAndConnectFirebase()"
+                    class="px-4 py-2 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 transition shadow-xs"
+                  >
+                    Connect &amp; Start Live Sync
+                  </button>
+                  <button
+                    type="button"
+                    onclick="pushStateToFirebase(true)"
+                    class="px-3 py-2 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 transition"
+                  >
+                    Push Now
+                  </button>
+                  <button
+                    type="button"
+                    onclick="disconnectFirebase()"
+                    class="px-3 py-2 rounded-xl text-xs font-bold bg-rose-100 text-rose-700 hover:bg-rose-200 transition"
+                  >
+                    Disconnect
+                  </button>
+                </div>
+
+                <p id="fb-last-sync-text" class="text-[11px] font-semibold text-indigo-900">Enter your Firebase config and tap Connect.</p>
               </div>
             </div>
           </div>
@@ -1775,7 +1746,9 @@
       PROFILE: 'mahalaxmi_tent_profile_v2',
       COUNTER: 'mahalaxmi_tent_invoice_counter_v2',
       THEME: 'mahalaxmi_tent_theme_mode_v1',
-      SYNC_CFG: 'mahalaxmi_tent_local_sync_cfg_v1'
+      SYNC_CFG: 'mahalaxmi_tent_local_sync_cfg_v1',
+      LAST_SECTION: 'mahalaxmi_tent_last_section_v1',
+      BILL_DRAFT: 'mahalaxmi_tent_bill_draft_v1'
     };
 
     const DEFAULT_BUSINESS_PROFILE = {
@@ -1862,14 +1835,14 @@
     let businessProfile = { ...DEFAULT_BUSINESS_PROFILE };
     let currentThemeMode = 'light';
     let localSyncConfig = {
-      googleClientId: '',
+      firebaseConfig: null,
+      shopCode: 'MLTD-DURLAGA',
       lastSyncedAt: 0
     };
     let isApplyingRemoteSync = false;
-    let gdriveAccessToken = null;
-    let gdriveFileId = null;
-    let gdriveSyncDebounceTimer = null;
-
+    let fbDb = null;
+    let fbUnsubscribe = null;
+    let fbPushTimer = null;
     let currentBillRows = [];
     let editingBillId = null;
     let activePreviewBillId = null;
@@ -1881,34 +1854,37 @@
     let pendingDeleteCustomerTarget = null;
     let pendingResetType = null;
     let pendingResetStep = 1;
+    let pendingAddItemBillRowIdx = null;
 
     let currentCalendarDate = new Date();
     let selectedCalendarDate = getTodayISO();
 
     // =========================================================================
-    // UTILITY HELPERS
+    // CORE UTILITIES, STORAGE & UI HELPERS
     // =========================================================================
+    function generateId(prefix = 'id') {
+      return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    }
+
     function getTodayISO() {
-      const now = new Date();
-      const offset = now.getTimezoneOffset();
-      const local = new Date(now.getTime() - offset * 60 * 1000);
-      return local.toISOString().split('T')[0];
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     }
 
-    function formatCurrency(num) {
-      const val = Number(num) || 0;
-      return '₹' + val.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    function formatCurrency(val) {
+      const num = Number(val) || 0;
+      return '₹' + num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
-    function formatDisplayDate(isoStr) {
-      if (!isoStr) return '—';
-      const parts = isoStr.split('-');
-      if (parts.length !== 3) return isoStr;
-      return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    function formatDisplayDate(isoDate) {
+      if (!isoDate) return '—';
+      const parts = isoDate.split('-');
+      if (parts.length !== 3) return isoDate;
+      return `${parts[2]}-${parts[1]}-${parts[0]}`;
     }
 
     function escapeHTML(str) {
-      return String(str ?? '')
+      return String(str || '')
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
@@ -1916,415 +1892,878 @@
         .replace(/'/g, '&#39;');
     }
 
-    function generateId(prefix = 'id') {
-      return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    }
-
-    let toastTimeout = null;
+    let toastTimer = null;
     function showToast(message, type = 'success') {
       const banner = document.getElementById('toast-banner');
       const msgEl = document.getElementById('toast-message');
       const iconEl = document.getElementById('toast-icon');
       if (!banner || !msgEl) return;
-
       msgEl.textContent = message;
-      iconEl.className = 'w-2.5 h-2.5 rounded-full shrink-0 ' + (
-        type === 'error' ? 'bg-rose-400' : type === 'warning' ? 'bg-amber-400' : 'bg-emerald-400'
-      );
-
+      if (iconEl) {
+        iconEl.className = `w-2.5 h-2.5 rounded-full shrink-0 ${
+          type === 'error' ? 'bg-rose-400' : type === 'warning' ? 'bg-amber-400' : 'bg-emerald-400'
+        }`;
+      }
       banner.classList.remove('hidden');
-      clearTimeout(toastTimeout);
-      toastTimeout = setTimeout(() => {
-        banner.classList.add('hidden');
-      }, 3200);
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => banner.classList.add('hidden'), 2800);
     }
 
-    function openModal(id) {
-      const el = document.getElementById(id);
+    function openModal(modalId) {
+      const el = document.getElementById(modalId);
       if (el) el.classList.remove('hidden');
     }
 
-    function closeModal(id) {
-      const el = document.getElementById(id);
+    function closeModal(modalId) {
+      const el = document.getElementById(modalId);
       if (el) el.classList.add('hidden');
     }
 
-    // =========================================================================
-    // LOCAL STORAGE & GOOGLE DRIVE SYNC
-    // =========================================================================
+    function switchSection(sectionName) {
+      document.querySelectorAll('.app-section').forEach((s) => s.classList.add('hidden'));
+      const targetId = sectionName === 'new-bill' ? 'new-bill-page' : `section-${sectionName}`;
+      const target = document.getElementById(targetId);
+      if (target) target.classList.remove('hidden');
+
+      localStorage.setItem(STORAGE_KEYS.LAST_SECTION, sectionName);
+
+      // Update desktop sidebar nav styles
+      document.querySelectorAll('.nav-item').forEach((btn) => {
+        btn.classList.remove('bg-indigo-600', 'text-white', 'shadow-sm');
+        btn.classList.add('text-slate-300');
+      });
+      const activeDesk = document.getElementById(`nav-btn-${sectionName}`);
+      if (activeDesk) {
+        activeDesk.classList.add('bg-indigo-600', 'text-white', 'shadow-sm');
+        activeDesk.classList.remove('text-slate-300');
+      }
+
+      // Update mobile bottom nav styles
+      document.querySelectorAll('.mnav-item').forEach((btn) => {
+        btn.classList.remove('text-indigo-600', 'font-bold');
+        btn.classList.add('text-slate-500', 'font-medium');
+      });
+      const activeMob = document.getElementById(`mnav-btn-${sectionName}`);
+      if (activeMob) {
+        activeMob.classList.add('text-indigo-600', 'font-bold');
+        activeMob.classList.remove('text-slate-500', 'font-medium');
+      }
+
+      const fab = document.getElementById('fab-new-bill');
+      if (fab) fab.classList.toggle('hidden', sectionName !== 'bills');
+
+      if (sectionName === 'bills') renderBillsSection();
+      else if (sectionName === 'items') renderItemsSection();
+      else if (sectionName === 'customers') renderCustomersSection();
+      else if (sectionName === 'profits') renderProfitsSection();
+      else if (sectionName === 'calendar') renderCalendarSection();
+      else if (sectionName === 'settings') populateSettingsUI();
+    }
+
     function loadAllDataFromStorage() {
       try {
-        const storedProfile = JSON.parse(localStorage.getItem(STORAGE_KEYS.PROFILE) || 'null');
-        if (storedProfile && typeof storedProfile === 'object') {
-          businessProfile = { ...DEFAULT_BUSINESS_PROFILE, ...storedProfile };
-        }
-
-        const storedItems = JSON.parse(localStorage.getItem(STORAGE_KEYS.ITEMS) || 'null');
-        if (Array.isArray(storedItems) && storedItems.length > 0) {
-          catalogItems = storedItems;
-        } else {
-          catalogItems = [...DEFAULT_CATALOG_ITEMS];
-          localStorage.setItem(STORAGE_KEYS.ITEMS, JSON.stringify(catalogItems));
-        }
-
-        const storedBills = JSON.parse(localStorage.getItem(STORAGE_KEYS.BILLS) || '[]');
-        bills = Array.isArray(storedBills) ? storedBills : [];
-
-        const storedCustomers = JSON.parse(localStorage.getItem(STORAGE_KEYS.CUSTOMERS) || '[]');
-        customers = Array.isArray(storedCustomers) ? storedCustomers : [];
-
-        const storedExpenses = JSON.parse(localStorage.getItem(STORAGE_KEYS.EXPENSES) || '[]');
-        expenses = Array.isArray(storedExpenses) ? storedExpenses : [];
-
-        const storedBookings = JSON.parse(localStorage.getItem(STORAGE_KEYS.BOOKINGS) || '[]');
-        calendarBookings = Array.isArray(storedBookings) ? storedBookings : [];
-
-        const storedTheme = localStorage.getItem(STORAGE_KEYS.THEME) || 'light';
-        setThemeMode(storedTheme, false);
-
-        const storedSyncCfg = JSON.parse(localStorage.getItem(STORAGE_KEYS.SYNC_CFG) || 'null');
-        if (storedSyncCfg && typeof storedSyncCfg === 'object') {
-          localSyncConfig = { ...localSyncConfig, ...storedSyncCfg };
-        }
-      } catch (err) {
-        console.error('Error loading storage:', err);
+        bills = JSON.parse(localStorage.getItem(STORAGE_KEYS.BILLS) || '[]');
+        const savedItems = JSON.parse(localStorage.getItem(STORAGE_KEYS.ITEMS) || 'null');
+        catalogItems = Array.isArray(savedItems) && savedItems.length > 0 ? savedItems : [...DEFAULT_CATALOG_ITEMS];
+        customers = JSON.parse(localStorage.getItem(STORAGE_KEYS.CUSTOMERS) || '[]');
+        expenses = JSON.parse(localStorage.getItem(STORAGE_KEYS.EXPENSES) || '[]');
+        calendarBookings = JSON.parse(localStorage.getItem(STORAGE_KEYS.BOOKINGS) || '[]');
+        const savedProfile = JSON.parse(localStorage.getItem(STORAGE_KEYS.PROFILE) || 'null');
+        businessProfile = savedProfile ? { ...DEFAULT_BUSINESS_PROFILE, ...savedProfile } : { ...DEFAULT_BUSINESS_PROFILE };
+        currentThemeMode = localStorage.getItem(STORAGE_KEYS.THEME) || 'light';
+        const savedSync = JSON.parse(localStorage.getItem(STORAGE_KEYS.SYNC_CFG) || 'null');
+        if (savedSync) localSyncConfig = { ...localSyncConfig, ...savedSync };
+      } catch (e) {
+        catalogItems = [...DEFAULT_CATALOG_ITEMS];
       }
+      applyThemeMode(currentThemeMode);
     }
 
     function saveAllDataToStorage() {
       try {
-        localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(businessProfile));
-        localStorage.setItem(STORAGE_KEYS.ITEMS, JSON.stringify(catalogItems));
         localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify(bills));
+        localStorage.setItem(STORAGE_KEYS.ITEMS, JSON.stringify(catalogItems));
         localStorage.setItem(STORAGE_KEYS.CUSTOMERS, JSON.stringify(customers));
         localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(expenses));
         localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(calendarBookings));
-        updateNavigationBadges();
-        scheduleAutoSyncPush();
-      } catch (err) {
-        console.error('Error saving storage:', err);
-      }
-    }
-
-    function getFullSyncSnapshot() {
-      return {
-        updatedAt: Date.now(),
-        businessProfile,
-        catalogItems,
-        bills,
-        customers,
-        expenses,
-        calendarBookings,
-        invoiceCounter: Number(localStorage.getItem(STORAGE_KEYS.COUNTER) || 1)
-      };
-    }
-
-    function applyRemoteSyncSnapshot(snapshot, sourceLabel = 'Google Drive') {
-      if (!snapshot || typeof snapshot !== 'object') return;
-      isApplyingRemoteSync = true;
-      try {
-        if (snapshot.businessProfile) {
-          businessProfile = { ...DEFAULT_BUSINESS_PROFILE, ...snapshot.businessProfile };
-          localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(businessProfile));
-          applyBusinessProfileToUI();
-        }
-        if (Array.isArray(snapshot.catalogItems)) {
-          catalogItems = snapshot.catalogItems;
-          localStorage.setItem(STORAGE_KEYS.ITEMS, JSON.stringify(catalogItems));
-        }
-        if (Array.isArray(snapshot.bills)) {
-          bills = snapshot.bills;
-          localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify(bills));
-        }
-        if (Array.isArray(snapshot.customers)) {
-          customers = snapshot.customers;
-          localStorage.setItem(STORAGE_KEYS.CUSTOMERS, JSON.stringify(customers));
-        }
-        if (Array.isArray(snapshot.expenses)) {
-          expenses = snapshot.expenses;
-          localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(expenses));
-        }
-        if (Array.isArray(snapshot.calendarBookings)) {
-          calendarBookings = snapshot.calendarBookings;
-          localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(calendarBookings));
-        }
-        if (snapshot.invoiceCounter) {
-          localStorage.setItem(STORAGE_KEYS.COUNTER, String(snapshot.invoiceCounter));
-        }
-        localSyncConfig.lastSyncedAt = snapshot.updatedAt || Date.now();
+        localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(businessProfile));
         localStorage.setItem(STORAGE_KEYS.SYNC_CFG, JSON.stringify(localSyncConfig));
+      } catch (e) {}
+      updateNavigationBadges();
 
-        updateNavigationBadges();
-        renderBillsSection();
-        renderItemsSection();
-        renderCustomersSection();
-        renderProfitsSection();
-        renderCalendarSection();
-        showToast(`Synced from ${sourceLabel}`);
-      } finally {
-        isApplyingRemoteSync = false;
+      // Auto-push changes to Firebase in real time (debounced)
+      if (!isApplyingRemoteSync && fbDb && localSyncConfig.shopCode) {
+        clearTimeout(fbPushTimer);
+        fbPushTimer = setTimeout(() => pushStateToFirebase(false), 600);
       }
     }
 
-    function scheduleAutoSyncPush() {
-      if (isApplyingRemoteSync) return;
-      if (gdriveAccessToken) {
-        clearTimeout(gdriveSyncDebounceTimer);
-        gdriveSyncDebounceTimer = setTimeout(() => {
-          syncUpToGoogleDrive(false);
-        }, 1000);
-      }
-    }
-
-    function saveGoogleClientId(val) {
-      localSyncConfig.googleClientId = (val || '').trim();
-      localStorage.setItem(STORAGE_KEYS.SYNC_CFG, JSON.stringify(localSyncConfig));
-    }
-
-    function signInWithGoogleDrive() {
-      const inputEl = document.getElementById('gdrive-client-id');
-      const clientId = (inputEl ? inputEl.value : localSyncConfig.googleClientId || '').trim();
-      if (!clientId) {
-        showToast('Please paste your Google OAuth Web Client ID first.', 'error');
-        return;
-      }
-      saveGoogleClientId(clientId);
-
-      if (!window.google || !google.accounts || !google.accounts.oauth2) {
-        showToast('Google Sign-In script still loading. Please try again in a second.', 'warning');
-        return;
-      }
-
-      const tokenClient = google.accounts.oauth2.initTokenClient({
-        client_id: clientId,
-        scope: 'https://www.googleapis.com/auth/drive.appdata',
-        callback: async (tokenResponse) => {
-          if (tokenResponse && tokenResponse.access_token) {
-            gdriveAccessToken = tokenResponse.access_token;
-            const badge = document.getElementById('gdrive-status-badge');
-            if (badge) {
-              badge.textContent = 'Signed In';
-              badge.className = 'px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 border border-emerald-200';
-            }
-            const actionsBox = document.getElementById('gdrive-connected-actions');
-            if (actionsBox) actionsBox.classList.remove('hidden');
-            updateSyncStatusPill('Google Drive Active', 'emerald');
-            showToast('Connected to Google Drive!');
-            await syncDownFromGoogleDrive(false);
-            await syncUpToGoogleDrive(false);
-          }
-        }
-      });
-
-      tokenClient.requestAccessToken({ prompt: 'consent' });
-    }
-
-    function signOutGoogleDrive() {
-      if (gdriveAccessToken && window.google && google.accounts && google.accounts.oauth2) {
-        google.accounts.oauth2.revoke(gdriveAccessToken, () => {});
-      }
-      gdriveAccessToken = null;
-      gdriveFileId = null;
-      const badge = document.getElementById('gdrive-status-badge');
-      if (badge) {
-        badge.textContent = 'Not Signed In';
-        badge.className = 'px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white text-slate-600 border border-indigo-200';
-      }
-      const actionsBox = document.getElementById('gdrive-connected-actions');
-      if (actionsBox) actionsBox.classList.add('hidden');
-      updateSyncStatusPill('Offline', 'slate');
-      showToast('Signed out from Google Drive.');
-    }
-
-    async function findGoogleDriveSyncFile() {
-      if (!gdriveAccessToken) return null;
-      if (gdriveFileId) return gdriveFileId;
-      const res = await fetch(
-        "https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=name='mahalaxmi_tent_sync_data.json'&fields=files(id,name,modifiedTime)",
-        { headers: { Authorization: `Bearer ${gdriveAccessToken}` } }
-      );
-      if (!res.ok) throw new Error('Drive list failed');
-      const data = await res.json();
-      if (data.files && data.files.length > 0) {
-        gdriveFileId = data.files[0].id;
-        return gdriveFileId;
-      }
-      return null;
-    }
-
-    async function syncUpToGoogleDrive(notifyUser = false) {
-      if (!gdriveAccessToken) {
-        if (notifyUser) showToast('Sign in with Google first.', 'error');
-        return;
-      }
-      try {
-        const snapshot = getFullSyncSnapshot();
-        const existingId = await findGoogleDriveSyncFile();
-        const metadata = {
-          name: 'mahalaxmi_tent_sync_data.json',
-          parents: existingId ? undefined : ['appDataFolder']
-        };
-        const boundary = '-------mahalaxmi_drive_sync_boundary';
-        const multipartBody =
-          `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n` +
-          `${JSON.stringify(metadata)}\r\n` +
-          `--${boundary}\r\nContent-Type: application/json\r\n\r\n` +
-          `${JSON.stringify(snapshot)}\r\n--${boundary}--`;
-
-        const uploadUrl = existingId
-          ? `https://www.googleapis.com/upload/drive/v3/files/${existingId}?uploadType=multipart`
-          : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
-
-        const res = await fetch(uploadUrl, {
-          method: existingId ? 'PATCH' : 'POST',
-          headers: {
-            Authorization: `Bearer ${gdriveAccessToken}`,
-            'Content-Type': `multipart/related; boundary=${boundary}`
-          },
-          body: multipartBody
-        });
-        if (!res.ok) throw new Error('Drive upload failed');
-        const result = await res.json();
-        if (result && result.id) gdriveFileId = result.id;
-
-        const statusTxt = document.getElementById('gdrive-last-sync-text');
-        if (statusTxt) statusTxt.textContent = `Backed up to Google Drive at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-        if (notifyUser) showToast('Backed up to Google Drive!');
-      } catch (err) {
-        if (notifyUser) showToast('Google Drive backup failed. Please sign in again.', 'error');
-      }
-    }
-
-    async function syncDownFromGoogleDrive(notifyUser = false) {
-      if (!gdriveAccessToken) {
-        if (notifyUser) showToast('Sign in with Google first.', 'error');
-        return;
-      }
-      try {
-        const fileId = await findGoogleDriveSyncFile();
-        if (!fileId) {
-          if (notifyUser) showToast('No existing backup found on Google Drive yet.', 'warning');
-          return;
-        }
-        const res = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`, {
-          headers: { Authorization: `Bearer ${gdriveAccessToken}` }
-        });
-        if (!res.ok) throw new Error('Drive download failed');
-        const remoteSnapshot = await res.json();
-        if (remoteSnapshot && (notifyUser || (remoteSnapshot.updatedAt || 0) > (localSyncConfig.lastSyncedAt || 0))) {
-          applyRemoteSyncSnapshot(remoteSnapshot, 'Google Drive');
-        } else if (notifyUser) {
-          showToast('Already up to date with Google Drive.');
-        }
-        const statusTxt = document.getElementById('gdrive-last-sync-text');
-        if (statusTxt) statusTxt.textContent = `Loaded from Google Drive at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-      } catch (err) {
-        if (notifyUser) showToast('Could not load data from Google Drive.', 'error');
-      }
-    }
-
-    function updateSyncStatusPill(label, color) {
-      const pill = document.getElementById('sync-status-pill');
-      if (!pill) return;
-      const styles = {
-        emerald: 'bg-emerald-100 text-emerald-700',
-        amber: 'bg-amber-100 text-amber-700',
-        rose: 'bg-rose-100 text-rose-700',
-        slate: 'bg-slate-100 text-slate-600'
-      };
-      pill.textContent = label;
-      pill.className = `px-2 py-0.5 rounded-full text-[10px] font-bold ${styles[color] || styles.slate}`;
-    }
-
-    function toggleSettingsAccordion(panelKey) {
-      const panel = document.getElementById(`settings-panel-${panelKey}`);
-      const arrow = document.getElementById(`sacc-arrow-${panelKey}`);
+    // =========================================================================
+    // SETTINGS ACCORDION, PROFILE, UPI, BACKUP & RESET HELPERS
+    // =========================================================================
+    function toggleSettingsAccordion(key) {
+      const panel = document.getElementById(`settings-panel-${key}`);
+      const arrow = document.getElementById(`sacc-arrow-${key}`);
       if (!panel) return;
       const isHidden = panel.classList.contains('hidden');
-      document.querySelectorAll('.settings-panel').forEach((p) => p.classList.add('hidden'));
-      document.querySelectorAll('[id^="sacc-arrow-"]').forEach((a) => a.classList.remove('rotate-180'));
-      if (isHidden) {
-        panel.classList.remove('hidden');
-        if (arrow) arrow.classList.add('rotate-180');
+      panel.classList.toggle('hidden', !isHidden);
+      if (arrow) arrow.style.transform = isHidden ? 'rotate(180deg)' : '';
+    }
+
+    function populateSettingsUI() {
+      document.getElementById('biz-form-name').value = businessProfile.name || '';
+      document.getElementById('biz-form-address').value = businessProfile.address || '';
+      document.getElementById('biz-form-phone').value = businessProfile.phone || '';
+      document.getElementById('biz-form-tagline').value = businessProfile.tagline || '';
+      document.getElementById('biz-form-upi').value = businessProfile.upiId || '';
+      const shopCodeEl = document.getElementById('fb-shop-code');
+      const cfgEl = document.getElementById('fb-config-json');
+      if (shopCodeEl) shopCodeEl.value = localSyncConfig.shopCode || 'MLTD-DURLAGA';
+      if (cfgEl) cfgEl.value = localSyncConfig.firebaseConfig ? JSON.stringify(localSyncConfig.firebaseConfig, null, 2) : '';
+      const qrBox = document.getElementById('uploaded-qr-preview-box');
+      const qrImg = document.getElementById('uploaded-qr-preview-img');
+      if (qrBox && qrImg) {
+        if (businessProfile.uploadedQrDataUrl) {
+          qrImg.src = businessProfile.uploadedQrDataUrl;
+          qrBox.classList.remove('hidden');
+          qrBox.classList.add('flex');
+        } else {
+          qrBox.classList.add('hidden');
+          qrBox.classList.remove('flex');
+        }
+      }
+      updateThemeButtonsUI();
+      updateSyncStatusUI(Boolean(fbDb), '');
+    }
+
+    function updateSyncStatusUI(connected, labelText = '') {
+      const pill = document.getElementById('sync-status-pill');
+      const badge = document.getElementById('fb-status-badge');
+      const lastText = document.getElementById('fb-last-sync-text');
+      if (pill) {
+        pill.textContent = connected ? 'Live' : 'Offline';
+        pill.className = connected
+          ? 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700'
+          : 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600';
+      }
+      if (badge) {
+        badge.textContent = connected ? 'Connected' : 'Not Connected';
+        badge.className = connected
+          ? 'px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 border border-emerald-200'
+          : 'px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white text-slate-600 border border-indigo-200';
+      }
+      if (lastText && labelText) lastText.textContent = labelText;
+    }
+
+    function parseFirebaseConfigInput(rawText) {
+      const cleaned = (rawText || '').trim();
+      if (!cleaned) return null;
+      try {
+        return JSON.parse(cleaned);
+      } catch (e) {
+        // Fallback: allow pasting JS object literal from Firebase Console
+        const jsonLike = cleaned
+          .replace(/^[^{]*\{/, '{')
+          .replace(/\}[^}]*$/, '}')
+          .replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":')
+          .replace(/'/g, '"');
+        return JSON.parse(jsonLike);
       }
     }
 
-    function setThemeMode(mode, persist = true) {
-      currentThemeMode = mode || 'light';
-      if (persist) {
-        localStorage.setItem(STORAGE_KEYS.THEME, currentThemeMode);
+    async function initFirebaseSync(showFeedback = false) {
+      if (!window.firebase || !localSyncConfig.firebaseConfig || !localSyncConfig.shopCode) {
+        updateSyncStatusUI(false, 'Enter your Firebase config and tap Connect.');
+        return;
       }
+      try {
+        if (!firebase.apps.length) {
+          firebase.initializeApp(localSyncConfig.firebaseConfig);
+        }
+        await firebase.auth().signInAnonymously();
+        fbDb = firebase.firestore();
 
+        if (fbUnsubscribe) fbUnsubscribe();
+        const docRef = fbDb.collection('shops').doc(localSyncConfig.shopCode);
+
+        fbUnsubscribe = docRef.onSnapshot(
+          (snap) => {
+            if (!snap.exists) {
+              pushStateToFirebase(false);
+              updateSyncStatusUI(true, `Connected to ${localSyncConfig.shopCode} (initialized).`);
+              return;
+            }
+            const data = snap.data();
+            if (!data) return;
+
+            isApplyingRemoteSync = true;
+            if (Array.isArray(data.bills)) bills = data.bills;
+            if (Array.isArray(data.catalogItems)) catalogItems = data.catalogItems;
+            if (Array.isArray(data.customers)) customers = data.customers;
+            if (Array.isArray(data.expenses)) expenses = data.expenses;
+            if (Array.isArray(data.calendarBookings)) calendarBookings = data.calendarBookings;
+            if (data.businessProfile) businessProfile = { ...DEFAULT_BUSINESS_PROFILE, ...data.businessProfile };
+
+            saveAllDataToStorage();
+            applyBusinessProfileToUI();
+            isApplyingRemoteSync = false;
+
+            const activeSec = localStorage.getItem(STORAGE_KEYS.LAST_SECTION) || 'bills';
+            if (activeSec === 'bills') renderBillsSection();
+            else if (activeSec === 'items') renderItemsSection();
+            else if (activeSec === 'customers') renderCustomersSection();
+            else if (activeSec === 'profits') renderProfitsSection();
+            else if (activeSec === 'calendar') renderCalendarSection();
+
+            const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            updateSyncStatusUI(true, `Live synced with ${localSyncConfig.shopCode} at ${timeStr}`);
+          },
+          (err) => {
+            updateSyncStatusUI(false, `Sync error: ${err.message}`);
+          }
+        );
+
+        if (showFeedback) showToast('Firebase real-time sync connected!');
+      } catch (err) {
+        updateSyncStatusUI(false, `Connection failed: ${err.message}`);
+        if (showFeedback) showToast('Firebase connection failed. Check config & rules.', 'error');
+      }
+    }
+
+    async function saveAndConnectFirebase() {
+      const rawCfg = document.getElementById('fb-config-json')?.value || '';
+      const code = (document.getElementById('fb-shop-code')?.value || '').trim().toUpperCase();
+      if (!code) {
+        showToast('Enter a Shop Sync Code.', 'error');
+        return;
+      }
+      let parsedCfg = null;
+      try {
+        parsedCfg = parseFirebaseConfigInput(rawCfg);
+      } catch (e) {
+        showToast('Invalid Firebase config JSON.', 'error');
+        return;
+      }
+      if (!parsedCfg || !parsedCfg.apiKey || !parsedCfg.projectId) {
+        showToast('Config must include apiKey and projectId.', 'error');
+        return;
+      }
+      localSyncConfig.firebaseConfig = parsedCfg;
+      localSyncConfig.shopCode = code;
+      saveAllDataToStorage();
+      await initFirebaseSync(true);
+    }
+
+    async function pushStateToFirebase(showFeedback = false) {
+      if (!fbDb || !localSyncConfig.shopCode) {
+        if (showFeedback) showToast('Connect Firebase first.', 'warning');
+        return;
+      }
+      try {
+        const docRef = fbDb.collection('shops').doc(localSyncConfig.shopCode);
+        await docRef.set(
+          {
+            bills,
+            catalogItems,
+            customers,
+            expenses,
+            calendarBookings,
+            businessProfile,
+            updatedAt: Date.now()
+          },
+          { merge: true }
+        );
+        const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        updateSyncStatusUI(true, `Live synced with ${localSyncConfig.shopCode} at ${timeStr}`);
+        if (showFeedback) showToast('Synced to Firebase!');
+      } catch (err) {
+        if (showFeedback) showToast(`Push failed: ${err.message}`, 'error');
+      }
+    }
+
+    function disconnectFirebase() {
+      if (fbUnsubscribe) {
+        fbUnsubscribe();
+        fbUnsubscribe = null;
+      }
+      fbDb = null;
+      localSyncConfig.firebaseConfig = null;
+      saveAllDataToStorage();
+      updateSyncStatusUI(false, 'Disconnected from Firebase.');
+      showToast('Firebase sync disconnected.');
+    }
+
+    function applyThemeMode(mode) {
+      currentThemeMode = mode || 'light';
+      localStorage.setItem(STORAGE_KEYS.THEME, currentThemeMode);
       const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-      const useDark = currentThemeMode === 'dark' || (currentThemeMode === 'auto' && prefersDark);
-      document.documentElement.classList.toggle('dark', useDark);
+      const isDark = currentThemeMode === 'dark' || (currentThemeMode === 'auto' && prefersDark);
+      document.documentElement.classList.toggle('dark', isDark);
+      updateThemeButtonsUI();
+    }
 
+    function setThemeMode(mode) {
+      applyThemeMode(mode);
+      showToast(`Theme set to ${mode.toUpperCase()}`);
+    }
+
+    function updateThemeButtonsUI() {
       ['light', 'dark', 'auto'].forEach((m) => {
         const btn = document.getElementById(`theme-opt-${m}`);
         if (!btn) return;
-        if (m === currentThemeMode) {
-          btn.className = 'p-3 rounded-xl border-2 border-indigo-600 bg-indigo-50 text-indigo-700 text-center text-xs font-extrabold transition';
-        } else {
-          btn.className = 'p-3 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-center text-xs font-extrabold transition';
-        }
+        const active = currentThemeMode === m;
+        btn.className = active
+          ? 'p-3 rounded-xl border-2 border-indigo-600 bg-indigo-50 text-indigo-700 text-center text-xs font-extrabold transition'
+          : 'p-3 rounded-xl border border-slate-200 text-center text-xs font-extrabold transition';
       });
     }
 
     function applyBusinessProfileToUI() {
-      const sideName = document.getElementById('sidebar-business-name');
-      const sideAddr = document.getElementById('sidebar-business-address');
-      const mobName = document.getElementById('mobile-business-name');
-      const mobAddr = document.getElementById('mobile-business-address');
-      if (sideName) sideName.textContent = businessProfile.name;
-      if (sideAddr) sideAddr.textContent = businessProfile.address;
-      if (mobName) mobName.textContent = businessProfile.name;
-      if (mobAddr) mobAddr.textContent = businessProfile.address;
-
-      const fName = document.getElementById('biz-form-name');
-      if (fName) {
-        fName.value = businessProfile.name || '';
-        document.getElementById('biz-form-address').value = businessProfile.address || '';
-        document.getElementById('biz-form-phone').value = businessProfile.phone || '';
-        document.getElementById('biz-form-tagline').value = businessProfile.tagline || '';
-        document.getElementById('biz-form-upi').value = businessProfile.upiId || '';
-      }
-
-      const gdriveClientInput = document.getElementById('gdrive-client-id');
-      if (gdriveClientInput) gdriveClientInput.value = localSyncConfig.googleClientId || '';
-      if (!gdriveAccessToken) {
-        updateSyncStatusPill('Offline', 'slate');
-      }
-
-      refreshUploadedQrPreview();
+      const ids = [
+        ['sidebar-business-name', businessProfile.name],
+        ['sidebar-business-address', businessProfile.address],
+        ['mobile-business-name', businessProfile.name],
+        ['mobile-business-address', businessProfile.address]
+      ];
+      ids.forEach(([id, val]) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = val || '';
+      });
     }
 
-    function saveBusinessProfileForm(event) {
-      event.preventDefault();
-      businessProfile.name = document.getElementById('biz-form-name').value.trim() || DEFAULT_BUSINESS_PROFILE.name;
-      businessProfile.address = document.getElementById('biz-form-address').value.trim() || DEFAULT_BUSINESS_PROFILE.address;
+    function updateNavigationBadges() {
+      const b = document.getElementById('nav-badge-bills');
+      const i = document.getElementById('nav-badge-items');
+      const c = document.getElementById('nav-badge-customers');
+      if (b) b.textContent = bills.length;
+      if (i) i.textContent = catalogItems.length;
+      if (c) c.textContent = customers.length;
+    }
+
+    // =========================================================================
+    // BILL BUILDER (CREATE / EDIT, AUTO DAYS, DUPLICATE FILTER, DRAFT SAVE)
+    // =========================================================================
+    function getNextBillNumber() {
+      const next = (Number(localStorage.getItem(STORAGE_KEYS.COUNTER)) || bills.length) + 1;
+      return `INV-${String(next).padStart(3, '0')}`;
+    }
+
+    function getCalculatedDaysFromDates() {
+      const ev = document.getElementById('event-date')?.value;
+      const ret = document.getElementById('return-date')?.value;
+      if (!ev || !ret) return 1;
+      const d1 = new Date(ev);
+      const d2 = new Date(ret);
+      const diff = Math.round((d2 - d1) / (1000 * 60 * 60 * 24));
+      return diff >= 1 ? diff : 1;
+    }
+
+    function syncRentalDaysFromDates() {
+      const ev = document.getElementById('event-date')?.value;
+      const ret = document.getElementById('return-date')?.value;
+      if (!ev || !ret) return;
+      const days = getCalculatedDaysFromDates();
+      currentBillRows.forEach((row) => {
+        row.days = days;
+      });
+      renderBillRows();
+      saveBillDraft();
+    }
+
+    function openNewBillPage() {
+      editingBillId = null;
+      document.getElementById('builder-title').textContent = 'Create Rental Bill';
+      document.getElementById('editing-badge').classList.add('hidden');
+      document.getElementById('bill-number').value = getNextBillNumber();
+      document.getElementById('customer-name').value = '';
+      document.getElementById('customer-phone').value = '';
+      document.getElementById('event-name').value = '';
+      document.getElementById('event-date').value = getTodayISO();
+      document.getElementById('return-date').value = getTodayISO();
+      document.getElementById('event-venue').value = '';
+      document.getElementById('amount-paid').value = 0;
+      document.getElementById('payment-mode').value = 'Cash';
+      document.getElementById('items-returned-checkbox').checked = false;
+      document.getElementById('transport-charge').value = 0;
+      document.getElementById('discount-amount').value = 0;
+      document.getElementById('security-deposit').value = 0;
+      currentBillRows = [{ name: '', qty: 1, days: 1, rate: 0 }];
+      renderBillRows();
+      recalculateBillTotals();
+      switchSection('new-bill');
+      saveBillDraft();
+    }
+
+    function editExistingBill(billId) {
+      const bill = bills.find((b) => b.id === billId);
+      if (!bill) return;
+      editingBillId = bill.id;
+      document.getElementById('builder-title').textContent = 'Edit Rental Bill';
+      document.getElementById('editing-badge').classList.remove('hidden');
+      document.getElementById('bill-number').value = bill.billNumber;
+      document.getElementById('customer-name').value = bill.customerName || '';
+      document.getElementById('customer-phone').value = bill.customerPhone || '';
+      document.getElementById('event-name').value = bill.eventName || '';
+      document.getElementById('event-date').value = bill.eventDate || '';
+      document.getElementById('return-date').value = bill.returnDate || '';
+      document.getElementById('event-venue').value = bill.eventVenue || '';
+      document.getElementById('amount-paid').value = Number(bill.amountPaid) || 0;
+      document.getElementById('payment-mode').value = bill.paymentMode || 'Cash';
+      document.getElementById('items-returned-checkbox').checked = Boolean(bill.itemsReturned);
+      document.getElementById('transport-charge').value = Number(bill.transportCharge) || 0;
+      document.getElementById('discount-amount').value = Number(bill.discountAmount) || 0;
+      document.getElementById('security-deposit').value = Number(bill.securityDeposit) || 0;
+      if (bill.notes) document.getElementById('bill-notes').value = bill.notes;
+      currentBillRows = Array.isArray(bill.items) && bill.items.length > 0
+        ? bill.items.map((it) => ({ name: it.name || '', qty: Number(it.qty) || 1, days: Number(it.days) || 1, rate: Number(it.rate) || 0 }))
+        : [{ name: '', qty: 1, days: getCalculatedDaysFromDates(), rate: 0 }];
+      currentBillRows.push({ name: '', qty: 1, days: getCalculatedDaysFromDates(), rate: 0 });
+      renderBillRows();
+      recalculateBillTotals();
+      switchSection('new-bill');
+      saveBillDraft();
+    }
+
+    function openConfirmDiscardBillModal() {
+      openModal('modal-confirm-discard-bill');
+    }
+
+    function confirmDiscardBill() {
+      localStorage.removeItem(STORAGE_KEYS.BILL_DRAFT);
+      closeModal('modal-confirm-discard-bill');
+      switchSection('bills');
+    }
+
+    function saveBillDraft() {
+      const billPage = document.getElementById('new-bill-page');
+      if (!billPage || billPage.classList.contains('hidden')) return;
+      const draft = {
+        editingBillId,
+        billNumber: document.getElementById('bill-number')?.value || '',
+        customerName: document.getElementById('customer-name')?.value || '',
+        customerPhone: document.getElementById('customer-phone')?.value || '',
+        eventName: document.getElementById('event-name')?.value || '',
+        eventDate: document.getElementById('event-date')?.value || '',
+        returnDate: document.getElementById('return-date')?.value || '',
+        eventVenue: document.getElementById('event-venue')?.value || '',
+        amountPaid: document.getElementById('amount-paid')?.value || 0,
+        paymentMode: document.getElementById('payment-mode')?.value || 'Cash',
+        itemsReturned: Boolean(document.getElementById('items-returned-checkbox')?.checked),
+        transportCharge: document.getElementById('transport-charge')?.value || 0,
+        discountAmount: document.getElementById('discount-amount')?.value || 0,
+        securityDeposit: document.getElementById('security-deposit')?.value || 0,
+        notes: document.getElementById('bill-notes')?.value || '',
+        rows: currentBillRows
+      };
+      try {
+        localStorage.setItem(STORAGE_KEYS.BILL_DRAFT, JSON.stringify(draft));
+      } catch (e) {}
+    }
+
+    function restoreBillDraft() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.BILL_DRAFT);
+        if (!raw) return false;
+        const d = JSON.parse(raw);
+        if (!d) return false;
+        editingBillId = d.editingBillId || null;
+        document.getElementById('builder-title').textContent = editingBillId ? 'Edit Rental Bill' : 'Create Rental Bill';
+        document.getElementById('editing-badge').classList.toggle('hidden', !editingBillId);
+        document.getElementById('bill-number').value = d.billNumber || getNextBillNumber();
+        document.getElementById('customer-name').value = d.customerName || '';
+        document.getElementById('customer-phone').value = d.customerPhone || '';
+        document.getElementById('event-name').value = d.eventName || '';
+        document.getElementById('event-date').value = d.eventDate || getTodayISO();
+        document.getElementById('return-date').value = d.returnDate || getTodayISO();
+        document.getElementById('event-venue').value = d.eventVenue || '';
+        document.getElementById('amount-paid').value = d.amountPaid || 0;
+        document.getElementById('payment-mode').value = d.paymentMode || 'Cash';
+        document.getElementById('items-returned-checkbox').checked = Boolean(d.itemsReturned);
+        document.getElementById('transport-charge').value = d.transportCharge || 0;
+        document.getElementById('discount-amount').value = d.discountAmount || 0;
+        document.getElementById('security-deposit').value = d.securityDeposit || 0;
+        if (d.notes) document.getElementById('bill-notes').value = d.notes;
+        currentBillRows = Array.isArray(d.rows) && d.rows.length > 0 ? d.rows : [{ name: '', qty: 1, days: 1, rate: 0 }];
+        renderBillRows();
+        recalculateBillTotals();
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function renderBillRows() {
+      const tbody = document.getElementById('bill-items-tbody');
+      if (!tbody) return;
+
+      tbody.innerHTML = currentBillRows
+        .map((row, idx) => {
+          const qtyVal = Number(row.qty) || 1;
+          const daysVal = Number(row.days) || 1;
+          const rateVal = Number(row.rate) || 0;
+          const lineTotal = qtyVal * daysVal * rateVal;
+          const isCustomQty = qtyVal > 100 || qtyVal < 1;
+          const isCustomDays = daysVal > 10 || daysVal < 1;
+
+          let qtyOpts = `<option value="CUSTOM" ${isCustomQty ? 'selected' : ''}>Custom...</option>`;
+          for (let q = 1; q <= 100; q++) {
+            qtyOpts += `<option value="${q}" ${!isCustomQty && qtyVal === q ? 'selected' : ''}>${q}</option>`;
+          }
+
+          let dayOpts = `<option value="CUSTOM" ${isCustomDays ? 'selected' : ''}>Custom...</option>`;
+          for (let d = 1; d <= 10; d++) {
+            dayOpts += `<option value="${d}" ${!isCustomDays && daysVal === d ? 'selected' : ''}>${d}</option>`;
+          }
+
+          return `
+            <tr class="block md:table-row bg-slate-50/70 md:bg-transparent p-3.5 md:p-0 rounded-2xl border border-slate-200 md:border-0">
+              <td class="hidden md:table-cell py-2.5 px-3 text-slate-400 font-bold">${idx + 1}</td>
+              <td class="block md:table-cell md:py-2.5 md:px-3">
+                <div class="flex items-center justify-between md:hidden mb-2">
+                  <span class="text-xs font-extrabold text-slate-500">Item #${idx + 1}</span>
+                  <button type="button" onclick="removeBillRow(${idx})" class="text-xs font-bold text-rose-600">Remove</button>
+                </div>
+                <div class="relative">
+                  <input
+                    type="text"
+                    value="${escapeHTML(row.name || '')}"
+                    placeholder="Tap or type item name..."
+                    autocomplete="off"
+                    onfocus="showBillItemSuggestions(${idx}, this.value)"
+                    oninput="onBillItemNameInput(${idx}, this.value)"
+                    onblur="setTimeout(() => hideBillItemSuggestions(${idx}), 180)"
+                    class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 bg-white outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <div id="bill-item-suggestions-${idx}" class="hidden absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-xl z-40 max-h-52 overflow-y-auto divide-y divide-slate-100"></div>
+                </div>
+              </td>
+              <td class="block md:table-cell md:py-2.5 md:px-3 mt-2.5 md:mt-0">
+                <div class="flex gap-2.5 md:block">
+                  <div class="flex-1 min-w-0">
+                    <label class="block md:hidden text-[11px] font-semibold text-slate-500 mb-1">Qty</label>
+                    ${
+                      isCustomQty
+                        ? `<input type="number" min="1" value="${qtyVal}" oninput="updateBillRowField(${idx}, 'qty', this.value)" class="w-full px-2.5 py-2 text-sm font-bold rounded-xl border border-slate-300 bg-white" />`
+                        : `<select onchange="onBillRowDropdownChange(${idx}, 'qty', this.value)" class="w-full px-2.5 py-2 text-sm font-bold rounded-xl border border-slate-300 bg-white">${qtyOpts}</select>`
+                    }
+                  </div>
+                  <div class="flex-1 min-w-0 md:hidden">
+                    <label class="block text-[11px] font-semibold text-slate-500 mb-1">Days</label>
+                    ${
+                      isCustomDays
+                        ? `<input type="number" min="1" value="${daysVal}" oninput="updateBillRowField(${idx}, 'days', this.value)" class="w-full px-2.5 py-2 text-sm font-bold rounded-xl border border-slate-300 bg-white" />`
+                        : `<select onchange="onBillRowDropdownChange(${idx}, 'days', this.value)" class="w-full px-2.5 py-2 text-sm font-bold rounded-xl border border-slate-300 bg-white">${dayOpts}</select>`
+                    }
+                  </div>
+                </div>
+              </td>
+              <td class="hidden md:table-cell py-2.5 px-3">
+                ${
+                  isCustomDays
+                    ? `<input type="number" min="1" value="${daysVal}" oninput="updateBillRowField(${idx}, 'days', this.value)" class="w-full px-2.5 py-2 text-sm font-bold rounded-xl border border-slate-300 bg-white" />`
+                    : `<select onchange="onBillRowDropdownChange(${idx}, 'days', this.value)" class="w-full px-2.5 py-2 text-sm font-bold rounded-xl border border-slate-300 bg-white">${dayOpts}</select>`
+                }
+              </td>
+              <td class="block md:table-cell md:py-2.5 md:px-3 mt-2.5 md:mt-0">
+                <div class="flex items-end justify-between gap-3 md:block">
+                  <div class="w-36 md:w-full">
+                    <label class="block md:hidden text-[11px] font-semibold text-slate-500 mb-1">Rate / Day (₹)</label>
+                    <input type="number" min="0" step="any" value="${rateVal}" oninput="updateBillRowField(${idx}, 'rate', this.value)" class="w-full px-3 py-2 text-sm font-bold rounded-xl border border-slate-300 bg-white" />
+                  </div>
+                  <div class="text-right md:hidden pb-1">
+                    <p class="text-[11px] font-semibold text-slate-500">Line Total</p>
+                    <p class="text-sm font-extrabold text-indigo-600">${formatCurrency(lineTotal)}</p>
+                  </div>
+                </div>
+              </td>
+              <td class="hidden md:table-cell py-2.5 px-3 text-right font-extrabold text-indigo-600">${formatCurrency(lineTotal)}</td>
+              <td class="hidden md:table-cell py-2.5 px-3 text-center">
+                <button type="button" onclick="removeBillRow(${idx})" class="text-rose-600 font-bold text-lg leading-none">&times;</button>
+              </td>
+            </tr>
+          `;
+        })
+        .join('');
+
+      recalculateBillTotals();
+    }
+
+    function onBillRowDropdownChange(idx, field, val) {
+      if (!currentBillRows[idx]) return;
+      if (val === 'CUSTOM') {
+        currentBillRows[idx][field] = field === 'qty' ? 101 : 11;
+        renderBillRows();
+        saveBillDraft();
+        return;
+      }
+      updateBillRowField(idx, field, val);
+    }
+
+    function updateBillRowField(idx, field, val) {
+      if (!currentBillRows[idx]) return;
+      currentBillRows[idx][field] = Math.max(0, Number(val) || 0);
+      renderBillRows();
+      saveBillDraft();
+    }
+
+    function removeBillRow(idx) {
+      currentBillRows.splice(idx, 1);
+      if (currentBillRows.length === 0) {
+        currentBillRows.push({ name: '', qty: 1, days: getCalculatedDaysFromDates(), rate: 0 });
+      }
+      renderBillRows();
+      saveBillDraft();
+    }
+
+    function onBillItemNameInput(idx, val) {
+      if (!currentBillRows[idx]) return;
+      currentBillRows[idx].name = val;
+      showBillItemSuggestions(idx, val);
+      saveBillDraft();
+    }
+
+    function showBillItemSuggestions(idx, queryText) {
+      const box = document.getElementById(`bill-item-suggestions-${idx}`);
+      if (!box) return;
+      const q = (queryText || '').trim().toLowerCase();
+      const selectedElsewhere = new Set(
+        currentBillRows
+          .filter((r, i) => i !== idx && r.name && r.name.trim())
+          .map((r) => r.name.trim().toLowerCase())
+      );
+      const matches = catalogItems.filter((itm) => {
+        const key = (itm.name || '').trim().toLowerCase();
+        return !selectedElsewhere.has(key) && (!q || key.includes(q));
+      });
+
+      if (matches.length === 0 && q) {
+        box.innerHTML = `
+          <button
+            type="button"
+            onmousedown="openAddItemFromBillRow(${idx}, '${escapeHTML(queryText.trim())}')"
+            class="w-full px-3.5 py-2.5 text-left text-xs font-extrabold text-indigo-700 bg-indigo-50 hover:bg-indigo-100"
+          >
+            + Add "${escapeHTML(queryText.trim())}"
+          </button>
+        `;
+      } else {
+        box.innerHTML = matches
+          .slice(0, 30)
+          .map(
+            (itm) => `
+            <button
+              type="button"
+              onmousedown="selectBillItemSuggestion(${idx}, '${escapeHTML(itm.id)}')"
+              class="w-full px-3.5 py-2.5 text-left text-xs hover:bg-slate-50 flex items-center justify-between gap-2"
+            >
+              <span class="font-bold text-slate-900">${escapeHTML(itm.name)}</span>
+              <span class="font-extrabold text-indigo-600">₹${itm.rate}/day</span>
+            </button>
+          `
+          )
+          .join('');
+      }
+      box.classList.remove('hidden');
+    }
+
+    function hideBillItemSuggestions(idx) {
+      const box = document.getElementById(`bill-item-suggestions-${idx}`);
+      if (box) box.classList.add('hidden');
+    }
+
+    function selectBillItemSuggestion(idx, itemId) {
+      const itm = catalogItems.find((i) => i.id === itemId);
+      if (!itm || !currentBillRows[idx]) return;
+      currentBillRows[idx].name = itm.name;
+      currentBillRows[idx].rate = Number(itm.rate) || 0;
+      if (idx === currentBillRows.length - 1) {
+        currentBillRows.push({ name: '', qty: 1, days: getCalculatedDaysFromDates(), rate: 0 });
+      }
+      hideBillItemSuggestions(idx);
+      renderBillRows();
+      saveBillDraft();
+    }
+
+    function openAddItemFromBillRow(idx, name) {
+      pendingAddItemBillRowIdx = idx;
+      document.getElementById('cat-modal-title').textContent = 'Add New Item';
+      document.getElementById('cat-form-id').value = '';
+      document.getElementById('cat-form-name').value = name;
+      document.getElementById('cat-form-rate').value = '';
+      document.getElementById('cat-form-unit').value = 'Piece';
+      hideBillItemSuggestions(idx);
+      openModal('modal-catalog-item');
+    }
+
+    function onCustomerNameInput(val) {
+      const box = document.getElementById('customer-name-suggestions');
+      if (!box) return;
+      const q = (val || '').trim().toLowerCase();
+      const matches = q ? customers.filter((c) => c.name.toLowerCase().includes(q)) : [];
+      if (matches.length === 0) {
+        box.classList.add('hidden');
+        return;
+      }
+      box.innerHTML = matches
+        .slice(0, 6)
+        .map(
+          (c) => `
+          <button
+            type="button"
+            onmousedown="selectCustomerSuggestion('${escapeHTML(c.id)}')"
+            class="w-full px-3.5 py-2 text-left text-xs hover:bg-slate-50"
+          >
+            <p class="font-bold text-slate-900">${escapeHTML(c.name)}</p>
+            <p class="text-[11px] text-slate-500">${escapeHTML(c.phone || '')} ${escapeHTML(c.address || '')}</p>
+          </button>
+        `
+        )
+        .join('');
+      box.classList.remove('hidden');
+    }
+
+    function selectCustomerSuggestion(custId) {
+      const c = customers.find((x) => x.id === custId);
+      if (!c) return;
+      document.getElementById('customer-name').value = c.name || '';
+      document.getElementById('customer-phone').value = c.phone || '';
+      document.getElementById('event-venue').value = c.address || '';
+      closeCustomerSuggestions();
+      saveBillDraft();
+    }
+
+    function closeCustomerSuggestions() {
+      const box = document.getElementById('customer-name-suggestions');
+      if (box) box.classList.add('hidden');
+    }
+
+    function recalculateBillTotals() {
+      const subtotal = currentBillRows.reduce(
+        (sum, r) => sum + (Number(r.qty) || 0) * (Number(r.days) || 0) * (Number(r.rate) || 0),
+        0
+      );
+      const transport = Number(document.getElementById('transport-charge')?.value) || 0;
+      const discount = Number(document.getElementById('discount-amount')?.value) || 0;
+      const deposit = Number(document.getElementById('security-deposit')?.value) || 0;
+      const grandTotal = Math.max(0, subtotal + transport - discount + deposit);
+      const paid = Number(document.getElementById('amount-paid')?.value) || 0;
+      const balance = Math.max(0, grandTotal - paid);
+
+      document.getElementById('summary-subtotal').textContent = formatCurrency(subtotal);
+      document.getElementById('summary-grand-total').textContent = formatCurrency(grandTotal);
+      document.getElementById('summary-paid').textContent = formatCurrency(paid);
+      document.getElementById('summary-balance').textContent = formatCurrency(balance);
+    }
+
+    function saveCurrentBill(openPreview = false) {
+      const custName = document.getElementById('customer-name').value.trim();
+      const evDate = document.getElementById('event-date').value;
+      const retDate = document.getElementById('return-date').value;
+      if (!custName) {
+        showToast('Please enter Customer Full Name.', 'error');
+        return;
+      }
+      if (!evDate || !retDate) {
+        showToast('Both Event Date and Return Date are required.', 'error');
+        return;
+      }
+
+      const validItems = currentBillRows.filter((r) => r.name && r.name.trim());
+      if (validItems.length === 0) {
+        showToast('Please add at least one rental item.', 'error');
+        return;
+      }
+
+      const subtotal = validItems.reduce(
+        (sum, r) => sum + (Number(r.qty) || 0) * (Number(r.days) || 0) * (Number(r.rate) || 0),
+        0
+      );
+      const transportCharge = Number(document.getElementById('transport-charge').value) || 0;
+      const discountAmount = Number(document.getElementById('discount-amount').value) || 0;
+      const securityDeposit = Number(document.getElementById('security-deposit').value) || 0;
+      const grandTotal = Math.max(0, subtotal + transportCharge - discountAmount + securityDeposit);
+      const amountPaid = Number(document.getElementById('amount-paid').value) || 0;
+      const balanceDue = Math.max(0, grandTotal - amountPaid);
+      const paymentMode = document.getElementById('payment-mode').value || 'Cash';
+
+      const billObj = {
+        id: editingBillId || generateId('bill'),
+        billNumber: document.getElementById('bill-number').value.trim() || getNextBillNumber(),
+        createdDate: getTodayISO(),
+        customerName: custName,
+        customerPhone: document.getElementById('customer-phone').value.trim(),
+        eventName: document.getElementById('event-name').value.trim(),
+        eventDate: evDate,
+        returnDate: retDate,
+        eventVenue: document.getElementById('event-venue').value.trim(),
+        items: validItems,
+        subtotal,
+        transportCharge,
+        discountAmount,
+        securityDeposit,
+        grandTotal,
+        amountPaid,
+        balanceDue,
+        paymentMode,
+        itemsReturned: document.getElementById('items-returned-checkbox').checked,
+        notes: document.getElementById('bill-notes').value || '',
+        payments: amountPaid > 0 ? [{ id: generateId('pay'), date: getTodayISO(), amount: amountPaid, mode: paymentMode }] : []
+      };
+
+      if (editingBillId) {
+        const idx = bills.findIndex((b) => b.id === editingBillId);
+        if (idx !== -1) bills[idx] = { ...bills[idx], ...billObj };
+      } else {
+        bills.unshift(billObj);
+        const nextCounter = (Number(localStorage.getItem(STORAGE_KEYS.COUNTER)) || 0) + 1;
+        localStorage.setItem(STORAGE_KEYS.COUNTER, String(nextCounter));
+      }
+
+      // Auto-add customer if not present
+      const exists = customers.some((c) => c.name.trim().toLowerCase() === custName.toLowerCase());
+      if (!exists) {
+        customers.unshift({
+          id: generateId('cust'),
+          name: custName,
+          phone: billObj.customerPhone,
+          address: billObj.eventVenue
+        });
+      }
+
+      localStorage.removeItem(STORAGE_KEYS.BILL_DRAFT);
+      saveAllDataToStorage();
+      switchSection('bills');
+      showToast(editingBillId ? 'Bill updated!' : 'Bill saved!');
+      if (openPreview) openInvoicePreview(billObj.id);
+    }
+
+    function saveBusinessProfileForm(e) {
+      e.preventDefault();
+      businessProfile.name = document.getElementById('biz-form-name').value.trim();
+      businessProfile.address = document.getElementById('biz-form-address').value.trim();
       businessProfile.phone = document.getElementById('biz-form-phone').value.trim();
       businessProfile.tagline = document.getElementById('biz-form-tagline').value.trim();
       saveAllDataToStorage();
       applyBusinessProfileToUI();
-      showToast('Business header settings saved!');
+      showToast('Business header saved!');
     }
 
-    function saveUpiSettingsForm(event) {
-      event.preventDefault();
+    function saveUpiSettingsForm(e) {
+      e.preventDefault();
       businessProfile.upiId = document.getElementById('biz-form-upi').value.trim();
       saveAllDataToStorage();
       showToast('UPI ID saved!');
     }
 
-    function handleQrImageUpload(event) {
-      const file = event.target.files && event.target.files[0];
+    function handleQrImageUpload(e) {
+      const file = e.target.files?.[0];
       if (!file) return;
       const reader = new FileReader();
       reader.onload = () => {
         businessProfile.uploadedQrDataUrl = reader.result;
         saveAllDataToStorage();
-        refreshUploadedQrPreview();
-        showToast('QR code image uploaded!');
+        populateSettingsUI();
+        showToast('QR image uploaded!');
       };
       reader.readAsDataURL(file);
     }
@@ -2332,41 +2771,16 @@
     function removeUploadedQrImage() {
       businessProfile.uploadedQrDataUrl = '';
       saveAllDataToStorage();
-      refreshUploadedQrPreview();
-      showToast('Uploaded QR image removed.');
+      populateSettingsUI();
+      showToast('Uploaded QR removed.');
     }
 
-    function refreshUploadedQrPreview() {
-      const box = document.getElementById('uploaded-qr-preview-box');
-      const img = document.getElementById('uploaded-qr-preview-img');
-      const btn = document.getElementById('btn-remove-uploaded-qr');
-      if (!box || !img || !btn) return;
-      if (businessProfile.uploadedQrDataUrl) {
-        img.src = businessProfile.uploadedQrDataUrl;
-        box.classList.remove('hidden');
-        btn.classList.remove('hidden');
-      } else {
-        img.src = '';
-        box.classList.add('hidden');
-        btn.classList.add('hidden');
-      }
-    }
-
-    // Double-Confirmation Settings Reset
     function initiateResetAction(type) {
       pendingResetType = type;
       pendingResetStep = 1;
-      const labels = {
-        bills: 'Reset ALL Rental Bills & Invoice History',
-        customers: 'Reset ALL Saved Customers',
-        items: 'Reset Items Catalog back to Default 63 Items',
-        all: 'Reset ALL App Data (Bills, Customers, Expenses, Calendar & Items)'
-      };
       document.getElementById('reset-modal-title').textContent = 'Confirm Reset (Step 1 of 2)';
-      document.getElementById('reset-modal-message').textContent = 'This action cannot be undone.';
-      document.getElementById('reset-modal-target-info').textContent = labels[type] || 'Reset Data';
-      document.getElementById('reset-modal-confirm-btn').textContent = 'Yes, Continue to Step 2';
-      document.getElementById('reset-modal-confirm-btn').className = 'px-4 py-2 rounded-xl text-xs font-bold text-white bg-amber-600 hover:bg-amber-700';
+      document.getElementById('reset-modal-target-info').textContent = `Target: Reset ${type.toUpperCase()} data`;
+      document.getElementById('reset-modal-confirm-btn').textContent = 'Yes, Continue';
       openModal('modal-confirm-settings-reset');
     }
 
@@ -2380,820 +2794,90 @@
       if (pendingResetStep === 1) {
         pendingResetStep = 2;
         document.getElementById('reset-modal-title').textContent = 'Final Confirmation (Step 2 of 2)';
-        document.getElementById('reset-modal-message').textContent = 'Please confirm one last time to permanently execute this reset:';
-        document.getElementById('reset-modal-confirm-btn').textContent = 'Permanently Reset Now';
-        document.getElementById('reset-modal-confirm-btn').className = 'px-4 py-2 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-700';
+        document.getElementById('reset-modal-confirm-btn').textContent = 'Yes, Reset Now';
         return;
       }
-
-      if (pendingResetType === 'bills') {
-        bills = [];
-      } else if (pendingResetType === 'customers') {
-        customers = [];
-      } else if (pendingResetType === 'items') {
-        catalogItems = [...DEFAULT_CATALOG_ITEMS];
-      } else if (pendingResetType === 'all') {
-        bills = [];
-        customers = [];
+      if (pendingResetType === 'bills' || pendingResetType === 'all') bills = [];
+      if (pendingResetType === 'customers' || pendingResetType === 'all') customers = [];
+      if (pendingResetType === 'items' || pendingResetType === 'all') catalogItems = [...DEFAULT_CATALOG_ITEMS];
+      if (pendingResetType === 'all') {
         expenses = [];
         calendarBookings = [];
-        catalogItems = [...DEFAULT_CATALOG_ITEMS];
-        localStorage.setItem(STORAGE_KEYS.COUNTER, '1');
       }
-
       saveAllDataToStorage();
-      renderBillsSection();
-      renderItemsSection();
-      renderCustomersSection();
-      renderProfitsSection();
-      renderCalendarSection();
       cancelSettingsReset();
-      showToast('Data reset completed.');
+      switchSection('bills');
+      showToast('Data reset complete.');
     }
 
     function exportFullBackup() {
-      const payload = getFullSyncSnapshot();
+      const payload = { bills, catalogItems, customers, expenses, calendarBookings, businessProfile };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `Mahalaxmi_Tent_Backup_${getTodayISO()}.json`;
+      a.download = `MLTD_Backup_${getTodayISO()}.json`;
       a.click();
-      URL.revokeObjectURL(url);
-      showToast('Backup JSON downloaded!');
+      setTimeout(() => URL.revokeObjectURL(url), 3000);
+      showToast('Backup exported!');
     }
 
-    function importFullBackup(event) {
-      const file = event.target.files && event.target.files[0];
+    function importFullBackup(e) {
+      const file = e.target.files?.[0];
       if (!file) return;
       const reader = new FileReader();
       reader.onload = () => {
         try {
-          const parsed = JSON.parse(reader.result);
-          applyRemoteSyncSnapshot(parsed, 'Backup File');
+          const data = JSON.parse(reader.result);
+          if (Array.isArray(data.bills)) bills = data.bills;
+          if (Array.isArray(data.catalogItems)) catalogItems = data.catalogItems;
+          if (Array.isArray(data.customers)) customers = data.customers;
+          if (Array.isArray(data.expenses)) expenses = data.expenses;
+          if (Array.isArray(data.calendarBookings)) calendarBookings = data.calendarBookings;
+          if (data.businessProfile) businessProfile = { ...DEFAULT_BUSINESS_PROFILE, ...data.businessProfile };
+          saveAllDataToStorage();
+          applyBusinessProfileToUI();
+          switchSection('bills');
+          showToast('Backup restored!');
         } catch (err) {
-          showToast('Invalid backup JSON file.', 'error');
+          showToast('Invalid backup file.', 'error');
         }
       };
       reader.readAsText(file);
     }
 
-    // =========================================================================
-    // NAVIGATION & SECTION SWITCHING
-    // =========================================================================
-    function updateNavigationBadges() {
-      const bBills = document.getElementById('nav-badge-bills');
-      const bItems = document.getElementById('nav-badge-items');
-      const bCust = document.getElementById('nav-badge-customers');
-      if (bBills) bBills.textContent = bills.length;
-      if (bItems) bItems.textContent = catalogItems.length;
-      if (bCust) bCust.textContent = customers.length;
-    }
-
-    function switchSection(sectionName) {
-      document.querySelectorAll('.app-section').forEach((sec) => sec.classList.add('hidden'));
-
-      const targetId = sectionName === 'new-bill' ? 'new-bill-page' : `section-${sectionName}`;
-      const targetEl = document.getElementById(targetId);
-      if (targetEl) targetEl.classList.remove('hidden');
-
-      // Show floating + button ONLY on Bills page
-      const fabBtn = document.getElementById('fab-new-bill');
-      if (fabBtn) {
-        if (sectionName === 'bills') {
-          fabBtn.classList.remove('hidden');
-        } else {
-          fabBtn.classList.add('hidden');
-        }
-      }
-
-      // Update Desktop Sidebar Active Styles
-      document.querySelectorAll('.nav-item').forEach((btn) => {
-        btn.classList.remove('bg-indigo-600', 'text-white', 'shadow-sm');
-        if (btn.id !== 'nav-btn-settings') {
-          btn.classList.add('text-slate-300');
-        }
-      });
-      const activeDesktopBtn = document.getElementById(`nav-btn-${sectionName}`);
-      if (activeDesktopBtn) {
-        activeDesktopBtn.classList.remove('text-slate-300');
-        activeDesktopBtn.classList.add('bg-indigo-600', 'text-white', 'shadow-sm');
-      }
-
-      // Update Mobile Bottom Nav Active Styles
-      document.querySelectorAll('.mnav-item').forEach((btn) => {
-        btn.classList.remove('text-indigo-600', 'font-bold');
-        btn.classList.add('text-slate-500', 'font-medium');
-      });
-      const activeMobileBtn = document.getElementById(`mnav-btn-${sectionName}`);
-      if (activeMobileBtn) {
-        activeMobileBtn.classList.remove('text-slate-500', 'font-medium');
-        activeMobileBtn.classList.add('text-indigo-600', 'font-bold');
-      }
-
-      if (sectionName === 'bills') renderBillsSection();
-      if (sectionName === 'items') renderItemsSection();
-      if (sectionName === 'customers') renderCustomersSection();
-      if (sectionName === 'profits') renderProfitsSection();
-      if (sectionName === 'calendar') renderCalendarSection();
-
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-
-    // =========================================================================
-    // BILL BUILDER (CREATE / EDIT) & CUSTOM DROPDOWNS
-    // =========================================================================
-    function generateNextBillNumber() {
-      const year = new Date().getFullYear();
-      let counter = Number(localStorage.getItem(STORAGE_KEYS.COUNTER) || 1);
-      if (bills.length > 0 && counter <= bills.length) {
-        counter = bills.length + 1;
-      }
-      return `MTD-${year}-${String(counter).padStart(3, '0')}`;
-    }
-
-    function openNewBillPage() {
-      editingBillId = null;
-      document.getElementById('builder-title').textContent = 'Create Rental Bill';
-      document.getElementById('editing-badge').classList.add('hidden');
-
-      document.getElementById('bill-number').value = generateNextBillNumber();
-      document.getElementById('customer-name').value = '';
-      document.getElementById('customer-phone').value = '';
-      document.getElementById('event-name').value = '';
-      document.getElementById('event-date').value = getTodayISO();
-      document.getElementById('return-date').value = '';
-      document.getElementById('event-venue').value = '';
-      document.getElementById('amount-paid').value = '0';
-      document.getElementById('payment-mode').value = 'Cash';
-      document.getElementById('items-returned-checkbox').checked = false;
-      document.getElementById('transport-charge').value = '0';
-      document.getElementById('discount-amount').value = '0';
-      document.getElementById('security-deposit').value = '0';
-
-      currentBillRows = [
-        { id: generateId('row'), name: '', qty: 1, days: 1, rate: 0, customQty: false, customDays: false }
-      ];
-      renderBillLineItems();
-      recalculateBillTotals();
-      switchSection('new-bill');
-    }
-
-    function editExistingBill(billId) {
-      const bill = bills.find((b) => b.id === billId);
-      if (!bill) return;
-
-      editingBillId = bill.id;
-      document.getElementById('builder-title').textContent = `Edit Bill ${bill.billNumber}`;
-      document.getElementById('editing-badge').classList.remove('hidden');
-
-      document.getElementById('bill-number').value = bill.billNumber;
-      document.getElementById('customer-name').value = bill.customerName || '';
-      document.getElementById('customer-phone').value = bill.customerPhone || '';
-      document.getElementById('event-name').value = bill.eventName || '';
-      document.getElementById('event-date').value = bill.eventDate || getTodayISO();
-      document.getElementById('return-date').value = bill.returnDate || '';
-      document.getElementById('event-venue').value = bill.eventVenue || '';
-      document.getElementById('amount-paid').value = bill.amountPaid || 0;
-      document.getElementById('payment-mode').value = bill.paymentMode || 'Cash';
-      document.getElementById('items-returned-checkbox').checked = Boolean(bill.itemsReturned);
-      document.getElementById('transport-charge').value = bill.transportCharge || 0;
-      document.getElementById('discount-amount').value = bill.discountAmount || 0;
-      document.getElementById('security-deposit').value = bill.securityDeposit || 0;
-      document.getElementById('bill-notes').value = bill.notes || '';
-
-      currentBillRows = (bill.items || []).map((itm) => ({
-        id: generateId('row'),
-        name: itm.name,
-        qty: Number(itm.qty) || 1,
-        days: Number(itm.days) || 1,
-        rate: Number(itm.rate) || 0,
-        customQty: Number(itm.qty) > 100 || !Number.isInteger(Number(itm.qty)),
-        customDays: Number(itm.days) > 10 || !Number.isInteger(Number(itm.days))
-      }));
-
-      if (currentBillRows.length === 0) {
-        currentBillRows.push({ id: generateId('row'), name: '', qty: 1, days: 1, rate: 0, customQty: false, customDays: false });
-      }
-
-      renderBillLineItems();
-      recalculateBillTotals();
-      switchSection('new-bill');
-    }
-
-    function openConfirmDiscardBillModal() {
-      openModal('modal-confirm-discard-bill');
-    }
-
-    function confirmDiscardBill() {
-      closeModal('modal-confirm-discard-bill');
-      editingBillId = null;
-      switchSection('bills');
-    }
-
-    function onCustomerNameInput(query) {
-      const box = document.getElementById('customer-name-suggestions');
-      if (!box) return;
-      const q = (query || '').trim().toLowerCase();
-      const matches = customers.filter(
-        (c) => !q || (c.name && c.name.toLowerCase().includes(q)) || (c.phone && c.phone.includes(q))
-      );
-      if (matches.length === 0) {
-        box.classList.add('hidden');
-        return;
-      }
-      box.innerHTML = matches
-        .slice(0, 8)
-        .map(
-          (c) => `
-          <button
-            type="button"
-            onmousedown="selectCustomerSuggestion('${escapeHTML(c.id)}')"
-            class="w-full px-3.5 py-2 text-left hover:bg-indigo-50 flex items-center justify-between gap-2 text-xs"
-          >
-            <div>
-              <p class="font-bold text-slate-900">${escapeHTML(c.name)}</p>
-              <p class="text-[11px] text-slate-500">${escapeHTML(c.address || 'No address')}</p>
-            </div>
-            <span class="text-[11px] font-semibold text-indigo-600 shrink-0">${escapeHTML(c.phone || '')}</span>
-          </button>
-        `
-        )
-        .join('');
-      box.classList.remove('hidden');
-    }
-
-    function selectCustomerSuggestion(custId) {
-      const cust = customers.find((c) => c.id === custId);
-      if (!cust) return;
-      document.getElementById('customer-name').value = cust.name || '';
-      if (cust.phone) document.getElementById('customer-phone').value = cust.phone;
-      if (cust.address) document.getElementById('event-venue').value = cust.address;
-      closeCustomerSuggestions();
-    }
-
-    function closeCustomerSuggestions() {
-      const box = document.getElementById('customer-name-suggestions');
-      if (box) box.classList.add('hidden');
-    }
-
-    function buildNumberDropdownOptions(rowIndex, field, maxVal, currentVal) {
-      let html = `
-        <button
-          type="button"
-          onmousedown="enableCustomNumberInput(${rowIndex}, '${field}')"
-          class="w-full px-3 py-2 text-left bg-amber-50 hover:bg-amber-100 text-amber-800 font-extrabold text-xs border-b border-amber-200 flex items-center justify-between"
-        >
-          <span>Custom...</span>
-          <span class="text-[10px]">Type #</span>
-        </button>
-      `;
-      for (let n = 1; n <= maxVal; n++) {
-        const isSel = Number(currentVal) === n;
-        html += `
-          <button
-            type="button"
-            onmousedown="selectNumberDropdownOption(${rowIndex}, '${field}', ${n})"
-            class="w-full px-3 py-1.5 text-left text-xs flex items-center justify-between ${
-              isSel ? 'bg-indigo-600 text-white font-extrabold' : 'hover:bg-indigo-50 text-slate-800 font-semibold'
-            }"
-          >
-            <span>${n}</span>
-            ${isSel ? '<span class="text-[10px]">✓</span>' : ''}
-          </button>
-        `;
-      }
-      return html;
-    }
-
-    function openNumberDropdown(rowIndex, field) {
-      closeAllBillRowDropdowns();
-      const menu = document.getElementById(`bill-${field}-menu-${rowIndex}`);
-      if (menu) menu.classList.remove('hidden');
-    }
-
-    function closeAllBillRowDropdowns() {
-      document.querySelectorAll('.bill-row-dropdown-menu').forEach((el) => el.classList.add('hidden'));
-    }
-
-    function selectNumberDropdownOption(rowIndex, field, val) {
-      if (!currentBillRows[rowIndex]) return;
-      currentBillRows[rowIndex][field] = Number(val);
-      if (field === 'qty') currentBillRows[rowIndex].customQty = false;
-      if (field === 'days') currentBillRows[rowIndex].customDays = false;
-      closeAllBillRowDropdowns();
-      renderBillLineItems();
-      recalculateBillTotals();
-    }
-
-    function enableCustomNumberInput(rowIndex, field) {
-      if (!currentBillRows[rowIndex]) return;
-      if (field === 'qty') currentBillRows[rowIndex].customQty = true;
-      if (field === 'days') currentBillRows[rowIndex].customDays = true;
-      closeAllBillRowDropdowns();
-      renderBillLineItems();
-      setTimeout(() => {
-        const inp = document.getElementById(`bill-${field}-custom-input-${rowIndex}`);
-        if (inp) {
-          inp.focus();
-          inp.select();
-        }
-      }, 30);
-    }
-
-    function renderBillLineItems() {
-      const tbody = document.getElementById('bill-items-tbody');
-      if (!tbody) return;
-
-      tbody.innerHTML = currentBillRows
-        .map((row, idx) => {
-          const lineTotal = (Number(row.qty) || 0) * (Number(row.days) || 0) * (Number(row.rate) || 0);
-          return `
-            <tr class="block md:table-row bg-slate-50/70 md:bg-transparent p-3 md:p-0 rounded-xl border border-slate-200 md:border-0">
-              <td class="hidden md:table-cell py-2.5 px-3 text-xs font-bold text-slate-400">${idx + 1}</td>
-
-              <!-- Item Searchable Dropdown -->
-              <td class="block md:table-cell py-1 md:py-2 px-0 md:px-2 relative">
-                <div class="flex items-center justify-between md:hidden mb-1">
-                  <span class="text-[11px] font-bold text-slate-500">Item #${idx + 1}</span>
-                  <button type="button" onclick="removeBillRow(${idx})" class="text-xs font-bold text-rose-600">Remove</button>
-                </div>
-                <div class="relative">
-                  <input
-                    type="text"
-                    id="bill-item-input-${idx}"
-                    value="${escapeHTML(row.name)}"
-                    autocomplete="off"
-                    placeholder="Tap or type item name..."
-                    onfocus="onBillItemSearchFocus(${idx})"
-                    oninput="onBillItemNameInput(${idx}, this.value)"
-                    onblur="setTimeout(() => closeBillItemSuggestions(${idx}), 180)"
-                    class="w-full pl-3 pr-8 py-2 text-sm font-medium rounded-xl border border-slate-300 bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
-                  />
-                  <button
-                    type="button"
-                    onmousedown="event.preventDefault(); toggleBillItemSuggestions(${idx})"
-                    class="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-indigo-600"
-                    tabindex="-1"
-                  >
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
-                    </svg>
-                  </button>
-                  <div
-                    id="bill-item-suggestions-${idx}"
-                    class="bill-row-dropdown-menu hidden absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-2xl z-40 max-h-56 overflow-y-auto divide-y divide-slate-100"
-                  ></div>
-                </div>
-              </td>
-
-              <!-- Qty & Days Grid on Mobile, Separate Columns on Desktop -->
-              <td class="block md:table-cell py-1 md:py-2 px-0 md:px-2">
-                <div class="grid grid-cols-2 md:block gap-2">
-                  <!-- Quantity -->
-                  <div class="relative">
-                    <label class="block md:hidden text-[10px] font-bold text-slate-500 mb-0.5">Qty (1-100)</label>
-                    ${
-                      row.customQty
-                        ? `<div class="flex items-center gap-1">
-                            <input
-                              type="number"
-                              id="bill-qty-custom-input-${idx}"
-                              value="${row.qty}"
-                              min="1"
-                              step="any"
-                              oninput="updateBillRowField(${idx}, 'qty', this.value)"
-                              class="w-full px-2.5 py-2 text-sm font-bold rounded-xl border border-indigo-400 bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
-                            />
-                            <button type="button" onclick="selectNumberDropdownOption(${idx}, 'qty', ${Math.min(100, Math.max(1, Math.round(row.qty) || 1))})" title="Back to list" class="px-2 py-2 rounded-xl bg-slate-200 text-xs font-bold text-slate-700">▾</button>
-                          </div>`
-                        : `<div class="relative">
-                            <button
-                              type="button"
-                              onclick="openNumberDropdown(${idx}, 'qty')"
-                              onblur="setTimeout(() => closeAllBillRowDropdowns(), 180)"
-                              class="w-full px-3 py-2 text-sm font-bold rounded-xl border border-slate-300 bg-white hover:border-indigo-400 flex items-center justify-between text-slate-900"
-                            >
-                              <span>${row.qty}</span>
-                              <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
-                            </button>
-                            <div
-                              id="bill-qty-menu-${idx}"
-                              class="bill-row-dropdown-menu hidden absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-2xl z-40 max-h-52 overflow-y-auto divide-y divide-slate-100"
-                            >
-                              ${buildNumberDropdownOptions(idx, 'qty', 100, row.qty)}
-                            </div>
-                          </div>`
-                    }
-                  </div>
-
-                  <!-- Mobile Days Field -->
-                  <div class="relative md:hidden">
-                    <label class="block text-[10px] font-bold text-slate-500 mb-0.5">Days (1-10)</label>
-                    ${
-                      row.customDays
-                        ? `<div class="flex items-center gap-1">
-                            <input
-                              type="number"
-                              id="bill-days-custom-input-m-${idx}"
-                              value="${row.days}"
-                              min="1"
-                              step="any"
-                              oninput="updateBillRowField(${idx}, 'days', this.value)"
-                              class="w-full px-2.5 py-2 text-sm font-bold rounded-xl border border-indigo-400 bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
-                            />
-                            <button type="button" onclick="selectNumberDropdownOption(${idx}, 'days', ${Math.min(10, Math.max(1, Math.round(row.days) || 1))})" class="px-2 py-2 rounded-xl bg-slate-200 text-xs font-bold text-slate-700">▾</button>
-                          </div>`
-                        : `<div class="relative">
-                            <button
-                              type="button"
-                              onclick="openNumberDropdown(${idx}, 'days-m')"
-                              onblur="setTimeout(() => closeAllBillRowDropdowns(), 180)"
-                              class="w-full px-3 py-2 text-sm font-bold rounded-xl border border-slate-300 bg-white hover:border-indigo-400 flex items-center justify-between text-slate-900"
-                            >
-                              <span>${row.days}</span>
-                              <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
-                            </button>
-                            <div
-                              id="bill-days-m-menu-${idx}"
-                              class="bill-row-dropdown-menu hidden absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-2xl z-40 max-h-52 overflow-y-auto divide-y divide-slate-100"
-                            >
-                              ${buildNumberDropdownOptions(idx, 'days', 10, row.days)}
-                            </div>
-                          </div>`
-                    }
-                  </div>
-                </div>
-              </td>
-
-              <!-- Desktop Days Column -->
-              <td class="hidden md:table-cell py-2 px-2 relative">
-                ${
-                  row.customDays
-                    ? `<div class="flex items-center gap-1">
-                        <input
-                          type="number"
-                          id="bill-days-custom-input-${idx}"
-                          value="${row.days}"
-                          min="1"
-                          step="any"
-                          oninput="updateBillRowField(${idx}, 'days', this.value)"
-                          class="w-full px-2.5 py-2 text-sm font-bold rounded-xl border border-indigo-400 bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
-                        />
-                        <button type="button" onclick="selectNumberDropdownOption(${idx}, 'days', ${Math.min(10, Math.max(1, Math.round(row.days) || 1))})" title="Back to list" class="px-2 py-2 rounded-xl bg-slate-200 text-xs font-bold text-slate-700">▾</button>
-                      </div>`
-                    : `<div class="relative">
-                        <button
-                          type="button"
-                          onclick="openNumberDropdown(${idx}, 'days')"
-                          onblur="setTimeout(() => closeAllBillRowDropdowns(), 180)"
-                          class="w-full px-3 py-2 text-sm font-bold rounded-xl border border-slate-300 bg-white hover:border-indigo-400 flex items-center justify-between text-slate-900"
-                        >
-                          <span>${row.days}</span>
-                          <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
-                        </button>
-                        <div
-                          id="bill-days-menu-${idx}"
-                          class="bill-row-dropdown-menu hidden absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-2xl z-40 max-h-52 overflow-y-auto divide-y divide-slate-100"
-                        >
-                          ${buildNumberDropdownOptions(idx, 'days', 10, row.days)}
-                        </div>
-                      </div>`
-                }
-              </td>
-
-              <!-- Rate & Total -->
-              <td class="block md:table-cell py-1 md:py-2 px-0 md:px-2">
-                <div class="grid grid-cols-2 md:block gap-2 items-center">
-                  <div>
-                    <label class="block md:hidden text-[10px] font-bold text-slate-500 mb-0.5">Rate / Day (₹)</label>
-                    <input
-                      type="number"
-                      value="${row.rate}"
-                      min="0"
-                      step="any"
-                      oninput="updateBillRowField(${idx}, 'rate', this.value)"
-                      class="w-full px-3 py-2 text-sm font-semibold rounded-xl border border-slate-300 bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
-                    />
-                  </div>
-                  <div class="md:hidden text-right">
-                    <span class="block text-[10px] font-bold text-slate-400">Line Total</span>
-                    <span id="bill-row-total-m-${idx}" class="text-sm font-extrabold text-indigo-700">${formatCurrency(lineTotal)}</span>
-                  </div>
-                </div>
-              </td>
-
-              <td id="bill-row-total-${idx}" class="hidden md:table-cell py-2 px-3 text-right font-extrabold text-slate-900">
-                ${formatCurrency(lineTotal)}
-              </td>
-
-              <td class="hidden md:table-cell py-2 px-2 text-center">
-                <button
-                  type="button"
-                  onclick="removeBillRow(${idx})"
-                  class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
-                  title="Remove Row"
-                >
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                  </svg>
-                </button>
-              </td>
-            </tr>
-          `;
-        })
-        .join('');
-    }
-
-    function onBillItemSearchFocus(rowIndex) {
-      closeAllBillRowDropdowns();
-      const row = currentBillRows[rowIndex];
-      renderBillItemSuggestions(rowIndex, row ? row.name : '');
-    }
-
-    function toggleBillItemSuggestions(rowIndex) {
-      const box = document.getElementById(`bill-item-suggestions-${rowIndex}`);
-      if (!box) return;
-      if (box.classList.contains('hidden')) {
-        onBillItemSearchFocus(rowIndex);
-      } else {
-        box.classList.add('hidden');
-      }
-    }
-
-    function closeBillItemSuggestions(rowIndex) {
-      const box = document.getElementById(`bill-item-suggestions-${rowIndex}`);
-      if (box) box.classList.add('hidden');
-    }
-
-    function renderBillItemSuggestions(rowIndex, query) {
-      const box = document.getElementById(`bill-item-suggestions-${rowIndex}`);
-      if (!box) return;
-      const q = (query || '').trim().toLowerCase();
-      const filtered = catalogItems.filter(
-        (itm) => !q || itm.name.toLowerCase().includes(q) || (itm.category && itm.category.toLowerCase().includes(q))
-      );
-
-      if (filtered.length === 0) {
-        box.classList.add('hidden');
-        return;
-      }
-
-      box.innerHTML = filtered
-        .map(
-          (itm) => `
-          <button
-            type="button"
-            onmousedown="selectBillItemSuggestion(${rowIndex}, '${escapeHTML(itm.id)}')"
-            class="w-full px-3.5 py-2 text-left hover:bg-indigo-50 flex items-center justify-between gap-2 text-xs transition"
-          >
-            <div class="min-w-0">
-              <p class="font-bold text-slate-900 truncate">${escapeHTML(itm.name)}</p>
-              <p class="text-[10px] text-slate-400 truncate">${escapeHTML(itm.category || 'General')} • ${escapeHTML(itm.unit || 'Piece')}</p>
-            </div>
-            <span class="font-extrabold text-indigo-600 shrink-0">₹${Number(itm.rate).toFixed(0)}/day</span>
-          </button>
-        `
-        )
-        .join('');
-      box.classList.remove('hidden');
-    }
-
-    function onBillItemNameInput(rowIndex, value) {
-      if (!currentBillRows[rowIndex]) return;
-      currentBillRows[rowIndex].name = value;
-      renderBillItemSuggestions(rowIndex, value);
-
-      const exactMatch = catalogItems.find((c) => c.name.toLowerCase() === value.trim().toLowerCase());
-      if (exactMatch) {
-        currentBillRows[rowIndex].rate = Number(exactMatch.rate) || 0;
-        if (rowIndex === currentBillRows.length - 1 && value.trim() !== '') {
-          currentBillRows.push({ id: generateId('row'), name: '', qty: 1, days: 1, rate: 0, customQty: false, customDays: false });
-          renderBillLineItems();
-        }
-      }
-      recalculateBillTotals();
-    }
-
-    function selectBillItemSuggestion(rowIndex, itemId) {
-      const itm = catalogItems.find((c) => c.id === itemId);
-      if (!itm || !currentBillRows[rowIndex]) return;
-      currentBillRows[rowIndex].name = itm.name;
-      currentBillRows[rowIndex].rate = Number(itm.rate) || 0;
-      closeBillItemSuggestions(rowIndex);
-
-      if (rowIndex === currentBillRows.length - 1) {
-        currentBillRows.push({ id: generateId('row'), name: '', qty: 1, days: 1, rate: 0, customQty: false, customDays: false });
-      }
-      renderBillLineItems();
-      recalculateBillTotals();
-    }
-
-    function updateBillRowField(rowIndex, field, value) {
-      if (!currentBillRows[rowIndex]) return;
-      currentBillRows[rowIndex][field] = Number(value) || 0;
-      const r = currentBillRows[rowIndex];
-      const total = (Number(r.qty) || 0) * (Number(r.days) || 0) * (Number(r.rate) || 0);
-      const desktopCell = document.getElementById(`bill-row-total-${rowIndex}`);
-      const mobileCell = document.getElementById(`bill-row-total-m-${rowIndex}`);
-      if (desktopCell) desktopCell.textContent = formatCurrency(total);
-      if (mobileCell) mobileCell.textContent = formatCurrency(total);
-      recalculateBillTotals();
-    }
-
-    function removeBillRow(rowIndex) {
-      if (currentBillRows.length <= 1) {
-        currentBillRows[0] = { id: generateId('row'), name: '', qty: 1, days: 1, rate: 0, customQty: false, customDays: false };
-      } else {
-        currentBillRows.splice(rowIndex, 1);
-      }
-      renderBillLineItems();
-      recalculateBillTotals();
-    }
-
-    function recalculateBillTotals() {
-      const subtotal = currentBillRows.reduce((sum, row) => {
-        if (!row.name || !row.name.trim()) return sum;
-        return sum + (Number(row.qty) || 0) * (Number(row.days) || 0) * (Number(row.rate) || 0);
-      }, 0);
-
-      const transport = Number(document.getElementById('transport-charge')?.value) || 0;
-      const discount = Number(document.getElementById('discount-amount')?.value) || 0;
-      const deposit = Number(document.getElementById('security-deposit')?.value) || 0;
-      const paid = Number(document.getElementById('amount-paid')?.value) || 0;
-
-      const grandTotal = Math.max(0, subtotal + transport - discount + deposit);
-      const balanceDue = Math.max(0, grandTotal - paid);
-
-      document.getElementById('summary-subtotal').textContent = formatCurrency(subtotal);
-      document.getElementById('summary-grand-total').textContent = formatCurrency(grandTotal);
-      document.getElementById('summary-paid').textContent = formatCurrency(paid);
-      document.getElementById('summary-balance').textContent = formatCurrency(balanceDue);
-
-      return { subtotal, transport, discount, deposit, grandTotal, paid, balanceDue };
-    }
-
-    function upsertCustomerRecord(name, phone, address) {
-      const cleanName = (name || '').trim();
-      if (!cleanName) return;
-      const existing = customers.find(
-        (c) =>
-          c.name.toLowerCase() === cleanName.toLowerCase() ||
-          (phone && c.phone && c.phone.replace(/\s+/g, '') === phone.replace(/\s+/g, ''))
-      );
-      if (existing) {
-        if (phone && !existing.phone) existing.phone = phone;
-        if (address && !existing.address) existing.address = address;
-      } else {
-        customers.unshift({
-          id: generateId('cust'),
-          name: cleanName,
-          phone: phone || '',
-          address: address || ''
-        });
-      }
-    }
-
-    function saveCurrentBill(openPreviewAfter = false) {
-      const customerName = document.getElementById('customer-name').value.trim();
-      if (!customerName) {
-        showToast('Please enter the Customer Name.', 'error');
-        document.getElementById('customer-name').focus();
-        return;
-      }
-
-      const validItems = currentBillRows
-        .filter((r) => r.name && r.name.trim() !== '')
-        .map((r) => ({
-          name: r.name.trim(),
-          qty: Number(r.qty) || 1,
-          days: Number(r.days) || 1,
-          rate: Number(r.rate) || 0
-        }));
-
-      if (validItems.length === 0) {
-        showToast('Please select at least one rental item.', 'error');
-        return;
-      }
-
-      const totals = recalculateBillTotals();
-      const billNumber = document.getElementById('bill-number').value.trim() || generateNextBillNumber();
-      const customerPhone = document.getElementById('customer-phone').value.trim();
-      const eventName = document.getElementById('event-name').value.trim() || 'Rental Event';
-      const eventDate = document.getElementById('event-date').value || getTodayISO();
-      const returnDate = document.getElementById('return-date').value || '';
-      const eventVenue = document.getElementById('event-venue').value.trim();
-      const paymentMode = document.getElementById('payment-mode').value || 'Cash';
-      const itemsReturned = document.getElementById('items-returned-checkbox').checked;
-      const notes = document.getElementById('bill-notes').value.trim();
-
-      upsertCustomerRecord(customerName, customerPhone, eventVenue);
-
-      let savedBillId = editingBillId;
-      if (editingBillId) {
-        const idx = bills.findIndex((b) => b.id === editingBillId);
-        if (idx !== -1) {
-          const existingPayments = Array.isArray(bills[idx].payments) ? [...bills[idx].payments] : [];
-          const prevRecordedSum = existingPayments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
-          if (totals.paid > prevRecordedSum) {
-            existingPayments.push({
-              id: generateId('pay'),
-              date: getTodayISO(),
-              amount: totals.paid - prevRecordedSum,
-              mode: paymentMode
-            });
-          } else if (existingPayments.length === 0 && totals.paid > 0) {
-            existingPayments.push({
-              id: generateId('pay'),
-              date: eventDate,
-              amount: totals.paid,
-              mode: paymentMode
-            });
-          }
-
-          bills[idx] = {
-            ...bills[idx],
-            billNumber,
-            customerName,
-            customerPhone,
-            eventName,
-            eventDate,
-            returnDate,
-            eventVenue,
-            items: validItems,
-            subtotal: totals.subtotal,
-            transportCharge: totals.transport,
-            discountAmount: totals.discount,
-            securityDeposit: totals.deposit,
-            grandTotal: totals.grandTotal,
-            amountPaid: totals.paid,
-            balanceDue: totals.balanceDue,
-            paymentMode,
-            itemsReturned,
-            notes,
-            payments: existingPayments
-          };
-        }
-      } else {
-        savedBillId = generateId('bill');
-        const initialPayments =
-          totals.paid > 0
-            ? [{ id: generateId('pay'), date: eventDate, amount: totals.paid, mode: paymentMode }]
-            : [];
-
-        bills.unshift({
-          id: savedBillId,
-          billNumber,
-          createdDate: getTodayISO(),
-          customerName,
-          customerPhone,
-          eventName,
-          eventDate,
-          returnDate,
-          eventVenue,
-          items: validItems,
-          subtotal: totals.subtotal,
-          transportCharge: totals.transport,
-          discountAmount: totals.discount,
-          securityDeposit: totals.deposit,
-          grandTotal: totals.grandTotal,
-          amountPaid: totals.paid,
-          balanceDue: totals.balanceDue,
-          paymentMode,
-          itemsReturned,
-          notes,
-          payments: initialPayments
-        });
-
-        const nextCounter = Number(localStorage.getItem(STORAGE_KEYS.COUNTER) || 1) + 1;
-        localStorage.setItem(STORAGE_KEYS.COUNTER, String(nextCounter));
-      }
-
+    function saveGoogleClientId(val) {
+      localSyncConfig.googleClientId = (val || '').trim();
       saveAllDataToStorage();
-      editingBillId = null;
-      showToast('Rental bill saved successfully!');
-      switchSection('bills');
-
-      if (openPreviewAfter && savedBillId) {
-        openInvoicePreview(savedBillId);
-      }
     }
 
+    function signInWithGoogleDrive() {
+      showToast('Set up OAuth Client ID and open via HTTPS to sync.', 'warning');
+    }
+    function syncUpToGoogleDrive() {}
+    function syncDownFromGoogleDrive() {}
+    function signOutGoogleDrive() {}
+
     // =========================================================================
-    // BILLS LIST RENDERING & ACTIONS
+    // BILLS & INVOICE HISTORY
     // =========================================================================
     function renderBillsSection() {
       const container = document.getElementById('bills-list-container');
       if (!container) return;
 
-      const totalBilled = bills.reduce((sum, b) => sum + (Number(b.grandTotal) || 0), 0);
-      const totalCollected = bills.reduce((sum, b) => sum + (Number(b.amountPaid) || 0), 0);
-      const totalPending = bills.reduce((sum, b) => sum + (Number(b.balanceDue) || 0), 0);
+      const totalBillsCount = bills.length;
+      const totalBilledVal = bills.reduce((s, b) => s + (Number(b.grandTotal) || 0), 0);
+      const totalCollectedVal = bills.reduce((s, b) => s + (Number(b.amountPaid) || 0), 0);
+      const totalPendingVal = bills.reduce((s, b) => s + (Number(b.balanceDue) || 0), 0);
 
-      document.getElementById('bills-kpi-count').textContent = bills.length;
-      document.getElementById('bills-kpi-billed').textContent = formatCurrency(totalBilled);
-      document.getElementById('bills-kpi-collected').textContent = formatCurrency(totalCollected);
-      document.getElementById('bills-kpi-pending').textContent = formatCurrency(totalPending);
+      const kpiCount = document.getElementById('bills-kpi-count');
+      const kpiBilled = document.getElementById('bills-kpi-billed');
+      const kpiCollected = document.getElementById('bills-kpi-collected');
+      const kpiPending = document.getElementById('bills-kpi-pending');
+      if (kpiCount) kpiCount.textContent = totalBillsCount;
+      if (kpiBilled) kpiBilled.textContent = formatCurrency(totalBilledVal);
+      if (kpiCollected) kpiCollected.textContent = formatCurrency(totalCollectedVal);
+      if (kpiPending) kpiPending.textContent = formatCurrency(totalPendingVal);
 
       const query = (document.getElementById('bills-search-input')?.value || '').trim().toLowerCase();
       const statusFilter = document.getElementById('bills-status-filter')?.value || 'ALL';
@@ -3203,21 +2887,22 @@
         const matchesQuery =
           !query ||
           (b.customerName && b.customerName.toLowerCase().includes(query)) ||
-          (b.customerPhone && b.customerPhone.includes(query)) ||
+          (b.customerPhone && b.customerPhone.toLowerCase().includes(query)) ||
           (b.billNumber && b.billNumber.toLowerCase().includes(query)) ||
-          (b.eventVenue && b.eventVenue.toLowerCase().includes(query)) ||
-          (b.eventName && b.eventName.toLowerCase().includes(query));
+          (b.eventVenue && b.eventVenue.toLowerCase().includes(query));
 
         const due = Number(b.balanceDue) || 0;
         const paid = Number(b.amountPaid) || 0;
-        let matchesStatus = true;
-        if (statusFilter === 'PAID') matchesStatus = due <= 0;
-        if (statusFilter === 'PARTIAL') matchesStatus = due > 0 && paid > 0;
-        if (statusFilter === 'UNPAID') matchesStatus = paid <= 0 && due > 0;
+        const matchesStatus =
+          statusFilter === 'ALL' ||
+          (statusFilter === 'PAID' && due <= 0) ||
+          (statusFilter === 'PARTIAL' && due > 0 && paid > 0) ||
+          (statusFilter === 'UNPAID' && due > 0 && paid <= 0);
 
-        let matchesReturn = true;
-        if (returnFilter === 'RETURNED') matchesReturn = Boolean(b.itemsReturned);
-        if (returnFilter === 'PENDING_RETURN') matchesReturn = !b.itemsReturned;
+        const matchesReturn =
+          returnFilter === 'ALL' ||
+          (returnFilter === 'RETURNED' && Boolean(b.itemsReturned)) ||
+          (returnFilter === 'PENDING_RETURN' && !b.itemsReturned);
 
         return matchesQuery && matchesStatus && matchesReturn;
       });
@@ -3733,7 +3418,7 @@
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               <button type="button" onclick="openCatalogModal('${escapeHTML(itm.id)}')" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700">Edit</button>
-              <button type="button" onclick="openDeleteItemModal('${escapeHTML(itm.id)}')" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-600">Del</button>
+              <button type="button" onclick="openDeleteItemModal('${escapeHTML(itm.id)}')" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-600">Delete</button>
             </div>
           </div>
         `
@@ -3742,6 +3427,7 @@
     }
 
     function openCatalogModal(itemId = null) {
+      pendingAddItemBillRowIdx = null;
       if (itemId) {
         const itm = catalogItems.find((i) => i.id === itemId);
         if (!itm) return;
@@ -3778,6 +3464,22 @@
 
       saveAllDataToStorage();
       closeModal('modal-catalog-item');
+
+      // If this item was added from a bill row, populate that row with the saved name & rate
+      if (pendingAddItemBillRowIdx !== null && currentBillRows[pendingAddItemBillRowIdx]) {
+        const rowIdx = pendingAddItemBillRowIdx;
+        pendingAddItemBillRowIdx = null;
+        currentBillRows[rowIdx].name = name;
+        currentBillRows[rowIdx].rate = rate;
+        if (rowIdx === currentBillRows.length - 1) {
+          currentBillRows.push({ name: '', qty: 1, days: getCalculatedDaysFromDates(), rate: 0 });
+        }
+        renderBillRows();
+        saveBillDraft();
+        showToast(`"${name}" (₹${rate}/day) added to bill & catalog!`);
+        return;
+      }
+
       renderItemsSection();
       showToast('Catalog item saved!');
     }
@@ -3874,7 +3576,7 @@
                   Khata Statement
                 </button>
                 <button type="button" onclick="openCustomerModal('${escapeHTML(c.id)}')" class="px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700">Edit</button>
-                <button type="button" onclick="openDeleteCustomerModal('${escapeHTML(c.id)}')" class="px-3 py-2 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-600">Del</button>
+                <button type="button" onclick="openDeleteCustomerModal('${escapeHTML(c.id)}')" class="px-3 py-2 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-600">Delete</button>
               </div>
             </div>
           `;
@@ -4215,52 +3917,6 @@
       showToast('Expense removed.');
     }
 
-    function downloadPwaPngIcon(size) {
-      const canvas = document.createElement('canvas');
-      canvas.width = size;
-      canvas.height = size;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-
-      // Indigo gradient background
-      const grad = ctx.createLinearGradient(0, 0, size, size);
-      grad.addColorStop(0, '#4f46e5');
-      grad.addColorStop(1, '#10b981');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, size, size);
-
-      // Tent / Canopy icon
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = Math.max(4, Math.round(size * 0.065));
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-
-      ctx.beginPath();
-      ctx.moveTo(size * 0.18, size * 0.74);
-      ctx.lineTo(size * 0.82, size * 0.74);
-      ctx.moveTo(size * 0.23, size * 0.74);
-      ctx.lineTo(size * 0.23, size * 0.42);
-      ctx.lineTo(size * 0.50, size * 0.22);
-      ctx.lineTo(size * 0.77, size * 0.42);
-      ctx.lineTo(size * 0.77, size * 0.74);
-      ctx.moveTo(size * 0.40, size * 0.74);
-      ctx.lineTo(size * 0.40, size * 0.54);
-      ctx.lineTo(size * 0.60, size * 0.54);
-      ctx.lineTo(size * 0.60, size * 0.74);
-      ctx.stroke();
-
-      canvas.toBlob((blob) => {
-        if (!blob) return;
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `icon-${size}.png`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 3000);
-        showToast(`Downloaded icon-${size}.png!`);
-      }, 'image/png');
-    }
-
     // =========================================================================
     // EVENT BOOKING CALENDAR
     // =========================================================================
@@ -4361,7 +4017,7 @@
               <p class="font-extrabold text-slate-900">${escapeHTML(ev.event)}</p>
               ${
                 ev.type === 'booking'
-                  ? `<button type="button" onclick="openDeleteBookingModal('${escapeHTML(ev.id)}')" class="text-rose-600 font-bold text-xs">Del</button>`
+                  ? `<button type="button" onclick="openDeleteBookingModal('${escapeHTML(ev.id)}')" class="text-rose-600 font-bold text-xs">Delete</button>`
                   : `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700">Bill</span>`
               }
             </div>
@@ -4428,7 +4084,32 @@
       loadAllDataFromStorage();
       applyBusinessProfileToUI();
       updateNavigationBadges();
-      switchSection('bills');
+
+      // Auto-save bill draft whenever user types or switches away / minimizes the app
+      const billPageEl = document.getElementById('new-bill-page');
+      if (billPageEl) {
+        billPageEl.addEventListener('input', saveBillDraft);
+        billPageEl.addEventListener('change', saveBillDraft);
+      }
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') {
+          saveBillDraft();
+        }
+      });
+      window.addEventListener('pagehide', saveBillDraft);
+
+      // Restore the last open screen instead of always resetting to Bills
+      const lastSection = localStorage.getItem(STORAGE_KEYS.LAST_SECTION) || 'bills';
+      if (lastSection === 'new-bill' && restoreBillDraft()) {
+        switchSection('new-bill');
+      } else {
+        switchSection(lastSection === 'new-bill' ? 'bills' : lastSection);
+      }
+
+      // Auto-connect Firebase real-time sync if already configured
+      if (localSyncConfig.firebaseConfig && localSyncConfig.shopCode) {
+        initFirebaseSync(false);
+      }
     });
   </script>
 </body>
