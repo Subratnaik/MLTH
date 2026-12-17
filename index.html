@@ -1057,11 +1057,16 @@
         <button type="button" onclick="closeModal('modal-share-bill-qr')" class="text-slate-400 hover:text-slate-700 text-2xl font-bold leading-none">&times;</button>
       </div>
       <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col items-center text-center space-y-2.5">
-        <div class="p-3 bg-white rounded-xl shadow-xs border border-slate-200"><canvas id="share-bill-qr-canvas" class="w-56 h-56 block"></canvas></div>
+        <div class="p-3 bg-white rounded-xl shadow-xs border border-slate-200 flex items-center justify-center">
+          <canvas id="share-bill-qr-canvas" class="w-64 h-64 block mx-auto" style="image-rendering: pixelated;"></canvas>
+        </div>
         <p class="text-[11px] text-slate-600 font-medium">On the other phone, tap <b>Scan Bill QR</b> on the Bills home page and scan this code.</p>
-        <p id="share-bill-qr-warning" class="hidden text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg">Dense QR — turn screen brightness up if needed.</p>
+        <p id="share-bill-qr-warning" class="hidden text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg">Dense QR — turn screen brightness up or use Copy Bill Code below.</p>
       </div>
-      <button type="button" onclick="closeModal('modal-share-bill-qr')" class="w-full px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-slate-900">Done</button>
+      <div class="flex flex-col gap-2">
+        <button type="button" onclick="copyActiveShareBillCode()" class="w-full px-4 py-2.5 rounded-xl text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition">Copy Bill Code (MLTD1)</button>
+        <button type="button" onclick="closeModal('modal-share-bill-qr')" class="w-full px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 transition">Done</button>
+      </div>
     </div>
   </div>
 
@@ -1083,6 +1088,13 @@
           <input type="file" accept="image/*" onchange="scanBillQrFromImageFile(event)" class="hidden" />
         </label>
         <button type="button" onclick="closeBillQrScannerModal()" class="flex-1 px-4 py-2.5 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition">Cancel</button>
+      </div>
+      <div class="pt-2 border-t border-slate-100 space-y-2">
+        <label class="block text-[11px] font-bold text-slate-500">Or paste Bill Code (MLTD1:...)</label>
+        <div class="flex gap-2">
+          <input type="text" id="paste-bill-code-input" placeholder="MLTD1:..." class="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none" />
+          <button type="button" onclick="importBillFromPastedCode()" class="px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition">Import</button>
+        </div>
       </div>
     </div>
   </div>
@@ -1803,51 +1815,187 @@
       const sourceEl = document.getElementById('print-invoice-area');
       if (!sourceEl || typeof html2pdf === 'undefined') return showToast('PDF library not ready.', 'error');
       const bill = bills.find((b) => b.id === activePreviewBillId);
+      const fileName = `${(bill?.billNumber || 'Invoice').replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+
       const wrapper = document.createElement('div');
       wrapper.style.cssText = 'position:fixed;left:-9999px;top:0;width:730px;background:#fff;z-index:-1;';
       const clone = sourceEl.cloneNode(true);
-      clone.classList.add('pdf-export-clone'); clone.classList.remove('overflow-y-auto', 'flex-1');
-      clone.style.maxHeight = 'none'; clone.style.height = 'auto';
-      wrapper.appendChild(clone); document.body.appendChild(wrapper);
-      showToast('Generating A4 PDF...');
-      html2pdf().set({ margin: [8, 8, 8, 8], filename: `${(bill?.billNumber || 'Invoice').replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`, image: { type: 'jpeg', quality: 0.98 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', windowWidth: 800 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(clone).save().then(() => { document.body.removeChild(wrapper); showToast('PDF downloaded!'); }).catch(() => { document.body.removeChild(wrapper); showToast('Failed to generate PDF.', 'error'); });
+      clone.classList.add('pdf-export-clone');
+      clone.classList.remove('overflow-y-auto', 'flex-1');
+      clone.style.maxHeight = 'none';
+      clone.style.height = 'auto';
+
+      const origCanvases = sourceEl.querySelectorAll('canvas');
+      const cloneCanvases = clone.querySelectorAll('canvas');
+      origCanvases.forEach((origCanvas, idx) => {
+        if (cloneCanvases[idx]) {
+          cloneCanvases[idx].width = origCanvas.width;
+          cloneCanvases[idx].height = origCanvas.height;
+          cloneCanvases[idx].getContext('2d').drawImage(origCanvas, 0, 0);
+        }
+      });
+
+      wrapper.appendChild(clone);
+      document.body.appendChild(wrapper);
+      showToast('Generating A4 PDF...', 'success');
+
+      html2pdf()
+        .set({
+          margin: [8, 8, 8, 8],
+          filename: fileName,
+          image: { type: 'jpeg', quality: 0.98 },
+          html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', windowWidth: 800, scrollX: 0, scrollY: 0 },
+          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+          pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.pdf-no-break'] }
+        })
+        .from(clone)
+        .save()
+        .then(() => {
+          document.body.removeChild(wrapper);
+          showToast('PDF downloaded!');
+        })
+        .catch(() => {
+          document.body.removeChild(wrapper);
+          showToast('Failed to generate PDF. Use Print A4 instead.', 'error');
+        });
     }
 
     function shareActiveInvoiceWhatsApp() {
       const bill = bills.find((b) => b.id === activePreviewBillId);
       if (!bill) return;
-      const msg = [`*${businessProfile.name}*`, `Invoice: ${bill.billNumber}`, `Customer: ${bill.customerName}`, `Event Date: ${formatDisplayDate(bill.eventDate)}`, `Grand Total: ${formatCurrency(bill.grandTotal)}`, `Paid: ${formatCurrency(bill.amountPaid)}`, `Balance Due: ${formatCurrency(bill.balanceDue)}`].join('\n');
+      const msg = [
+        `*${businessProfile.name || 'Mahalaxmi Tent & Decor'}*`,
+        `Invoice: ${bill.billNumber}`,
+        `Customer: ${bill.customerName}`,
+        `Event Date: ${formatDisplayDate(bill.eventDate)}`,
+        `Grand Total: ${formatCurrency(bill.grandTotal)}`,
+        `Paid: ${formatCurrency(bill.amountPaid)}`,
+        `Balance Due: ${formatCurrency(bill.balanceDue)}`,
+        '',
+        'Thank you for choosing us!'
+      ].join('\n');
       const phone = (bill.customerPhone || '').replace(/\D/g, '');
-      window.open(phone ? `https://wa.me/${phone.length === 10 ? '91' + phone : phone}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
+      const url = phone
+        ? `https://wa.me/${phone.length === 10 ? '91' + phone : phone}?text=${encodeURIComponent(msg)}`
+        : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+      window.open(url, '_blank');
     }
 
     function encodeBillPayloadForQr(bill) {
-      const bytes = new TextEncoder().encode(JSON.stringify({ b: bill.billNumber || '', n: bill.customerName || '', p: bill.customerPhone || '', e: bill.eventName || '', ed: bill.eventDate || '', rd: bill.returnDate || bill.eventDate || '', vn: bill.eventVenue || '', i: (bill.items || []).map((r) => [r.name, r.qty, r.days, r.rate]), tc: Number(bill.transportCharge) || 0, da: Number(bill.discountAmount) || 0, sd: Number(bill.securityDeposit) || 0, ap: Number(bill.amountPaid) || 0, pm: bill.paymentMode || 'Cash', ir: bill.itemsReturned ? 1 : 0, nt: bill.notes || '' }));
-      let bin = ''; for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      const compact = {
+        b: bill.billNumber || '',
+        n: bill.customerName || '',
+        p: bill.customerPhone || '',
+        e: bill.eventName || '',
+        ed: bill.eventDate || '',
+        rd: bill.returnDate || bill.eventDate || '',
+        vn: bill.eventVenue || '',
+        i: (bill.items || []).map((r) => [r.name || '', Number(r.qty) || 1, Number(r.days) || 1, Number(r.rate) || 0]),
+        tc: Number(bill.transportCharge) || 0,
+        da: Number(bill.discountAmount) || 0,
+        sd: Number(bill.securityDeposit) || 0,
+        ap: Number(bill.amountPaid) || 0,
+        pm: bill.paymentMode || 'Cash',
+        ir: bill.itemsReturned ? 1 : 0,
+        nt: bill.notes || ''
+      };
+      const bytes = new TextEncoder().encode(JSON.stringify(compact));
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
       return 'MLTD1:' + btoa(bin);
     }
+
     function decodeBillPayloadFromQr(text) {
-      const idx = (text || '').indexOf('MLTD1:');
-      if (idx === -1) return null;
-      const bin = atob(text.slice(idx + 6).replace(/\s+/g, ''));
+      if (!text || typeof text !== 'string') return null;
+      const trimmed = text.trim();
+      const markerIdx = trimmed.indexOf('MLTD1:');
+      if (markerIdx === -1) return null;
+      const b64 = trimmed.slice(markerIdx + 6).replace(/\s+/g, '');
+      const bin = atob(b64);
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       const data = JSON.parse(new TextDecoder().decode(bytes));
       if (!data || !data.n) return null;
-      const items = (data.i || []).map((a) => ({ name: String(a[0] || ''), qty: Number(a[1]) || 1, days: Number(a[2]) || 1, rate: Number(a[3]) || 0 }));
+
+      const items = Array.isArray(data.i)
+        ? data.i.map((arr) => ({ name: String(arr[0] || ''), qty: Number(arr[1]) || 1, days: Number(arr[2]) || 1, rate: Number(arr[3]) || 0 }))
+        : [];
       const subtotal = items.reduce((s, r) => s + r.qty * r.days * r.rate, 0);
-      const grandTotal = Math.max(0, subtotal + (Number(data.tc) || 0) - (Number(data.da) || 0) + (Number(data.sd) || 0));
+      const transportCharge = Number(data.tc) || 0;
+      const discountAmount = Number(data.da) || 0;
+      const securityDeposit = Number(data.sd) || 0;
+      const grandTotal = Math.max(0, subtotal + transportCharge - discountAmount + securityDeposit);
       const amountPaid = Number(data.ap) || 0;
-      return { id: generateId('bill'), billNumber: data.b || getNextBillNumber(), createdDate: getTodayISO(), customerName: data.n, customerPhone: data.p || '', eventName: data.e || '', eventDate: data.ed || getTodayISO(), returnDate: data.rd || data.ed || getTodayISO(), eventVenue: data.vn || '', items, subtotal, transportCharge: Number(data.tc) || 0, discountAmount: Number(data.da) || 0, securityDeposit: Number(data.sd) || 0, grandTotal, amountPaid, balanceDue: Math.max(0, grandTotal - amountPaid), paymentMode: data.pm || 'Cash', itemsReturned: Boolean(data.ir), notes: data.nt || '', payments: [] };
+      const balanceDue = Math.max(0, grandTotal - amountPaid);
+
+      return {
+        id: generateId('bill'),
+        billNumber: data.b || getNextBillNumber(),
+        createdDate: getTodayISO(),
+        customerName: data.n,
+        customerPhone: data.p || '',
+        eventName: data.e || '',
+        eventDate: data.ed || getTodayISO(),
+        returnDate: data.rd || data.ed || getTodayISO(),
+        eventVenue: data.vn || '',
+        items,
+        subtotal,
+        transportCharge,
+        discountAmount,
+        securityDeposit,
+        grandTotal,
+        amountPaid,
+        balanceDue,
+        paymentMode: data.pm || 'Cash',
+        itemsReturned: Boolean(data.ir),
+        notes: data.nt || '',
+        payments: amountPaid > 0 ? [{ id: generateId('pay'), date: getTodayISO(), amount: amountPaid, mode: data.pm || 'Cash' }] : []
+      };
     }
+
+    let activeShareBillPayload = '';
     function openShareBillQrModal(billId) {
       const bill = bills.find((b) => b.id === billId);
       if (!bill) return;
       const payload = encodeBillPayloadForQr(bill);
+      activeShareBillPayload = payload;
       document.getElementById('share-bill-qr-subtitle').textContent = `${bill.billNumber} • ${bill.customerName}`;
       document.getElementById('share-bill-qr-warning').classList.toggle('hidden', payload.length < 1800);
-      if (window.QRious) new QRious({ element: document.getElementById('share-bill-qr-canvas'), value: payload, size: 320, padding: 16, background: '#ffffff', foreground: '#0f172a', level: payload.length > 900 ? 'L' : 'M' });
+      if (window.QRious) {
+        new QRious({
+          element: document.getElementById('share-bill-qr-canvas'),
+          value: payload,
+          size: 480,
+          padding: 0,
+          background: '#ffffff',
+          foreground: '#0f172a',
+          level: 'L'
+        });
+      }
       openModal('modal-share-bill-qr');
+    }
+    function copyActiveShareBillCode() {
+      if (!activeShareBillPayload) return showToast('No bill code available.', 'error');
+      const ta = document.createElement('textarea');
+      ta.value = activeShareBillPayload;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('Bill code copied! Paste it on the other phone.');
+      } catch {
+        showToast('Could not copy bill code.', 'error');
+      }
+      document.body.removeChild(ta);
+    }
+    async function importBillFromPastedCode() {
+      const input = document.getElementById('paste-bill-code-input');
+      const code = (input?.value || '').trim();
+      if (!code) return showToast('Please paste an MLTD1:... bill code.', 'warning');
+      if (input) input.value = '';
+      await handleScannedBillQr(code);
     }
     function openShareBillQrFromPreview() { if (activePreviewBillId) openShareBillQrModal(activePreviewBillId); }
     async function openBillQrScannerModal() {
